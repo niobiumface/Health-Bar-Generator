@@ -1,0 +1,2424 @@
+<!DOCTYPE html>
+<html lang="en" data-look="dusk" data-layout="side" data-view="advanced">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health Bar Generator</title>
+<link rel="icon" href="data:,">
+<style>
+/* ---------- Looks ---------- */
+:root, [data-look="dusk"] {
+  color-scheme: dark;
+  --chrome: #1f2b3a; --panel: #28374a; --field: #192431; --line: #46597280;
+  --line-strong: #5d7590; --text: #e9eef3; --muted: #a9bacb;
+  --accent: #ffc24b; --on-accent: #2a1c00; --select: #35485f;
+  --check-a: #18222e; --check-b: #1d2936;
+  --radius: 6px; --border: 1px;
+  --font: Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI", Roboto, sans-serif;
+}
+[data-look="console"] {
+  color-scheme: light;
+  --chrome: #c9c5d2; --panel: #dcd9e3; --field: #f6f5f9; --line: #b3adc180;
+  --line-strong: #8a8399; --text: #282236; --muted: #514a63;
+  --accent: #5a3d9e; --on-accent: #ffffff; --select: #f6f5f9;
+  --check-a: #a9a4b5; --check-b: #b3aebf;
+  --radius: 14px;
+}
+[data-look="handheld"] {
+  color-scheme: light;
+  --chrome: #aebb88; --panel: #c4cfa1; --field: #d9e2bb; --line: #7d895f;
+  --line-strong: #1f2414; --text: #1f2414; --muted: #3f472b;
+  --accent: #1f2414; --on-accent: #d9e2bb; --select: #e4ebcd;
+  --check-a: #8b956d; --check-b: #939d75;
+  --radius: 0px; --border: 2px;
+  --font: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace;
+}
+
+/* Row height drives every fixed panel height, so touch sizes always fit */
+:root { --row: 28px; --gap: 7px; --pad: 12px; }
+@media (pointer: coarse) { :root { --row: 38px; } }
+@media (pointer: coarse) and (max-height: 600px) { :root { --row: 33px; } }
+@media (max-height: 470px) { :root { --gap: 5px; --pad: 9px; } }
+@media (pointer: coarse) and (max-height: 470px) { :root { --row: 31px; } }
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--chrome); color: var(--text); font: 13px/1.3 var(--font); }
+button, input, select { font: inherit; color: inherit; margin: 0; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Shell ---------- */
+.app {
+  height: 100vh; height: 100dvh;
+  display: grid;
+  grid-template: "top top" auto "stage panel" minmax(0, 1fr) "strip panel" auto / minmax(0, 1fr) 316px;
+}
+.top {
+  grid-area: top; display: flex; align-items: center; gap: 8px;
+  padding: 7px 10px; position: relative; z-index: 5;
+}
+.brand { display: flex; align-items: center; gap: 8px; margin: 0 auto 0 0; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.brand svg { width: 22px; height: 18px; flex: none; }
+.stage {
+  grid-area: stage; position: relative; min-width: 0; min-height: 0;
+  background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 24px 24px;
+}
+.stage-scroll { position: absolute; inset: 0; overflow: auto; display: flex; }
+.strip {
+  grid-area: strip; display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 8px 12px;
+}
+.panel { grid-area: panel; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
+
+/* ---------- Buttons ---------- */
+.btn {
+  height: 30px; padding: 0 12px; border-radius: var(--radius); white-space: nowrap;
+  border: var(--border) solid var(--line-strong); background: transparent;
+}
+.btn:hover { background: var(--select); }
+.icon-btn { width: 32px; padding: 0 !important; display: grid; place-items: center; }
+.icon-btn svg, #lookBtn svg { width: 16px; height: 16px; }
+#lookBtn svg { display: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.1); }
+.btn:active { transform: translateY(1px); }
+
+.seg { display: inline-flex; border: var(--border) solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--field); }
+.seg label { position: relative; display: grid; place-items: center; min-height: 26px; padding: 0 11px; cursor: pointer; white-space: nowrap; flex: 1; }
+.seg input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.seg label:has(:checked) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.seg label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--text); }
+
+/* ---------- Stage ---------- */
+.figure { margin: auto; padding: 30px 72px 34px 28px; }
+.figure-in { position: relative; }
+#bar { display: block; cursor: ew-resize; touch-action: none; }
+.dim { position: absolute; color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; justify-content: center; }
+.dim span { background: var(--chrome); padding: 1px 6px; border-radius: min(var(--radius), 4px); }
+.dim::before { content: ""; position: absolute; border: 0 solid var(--line-strong); z-index: 0; }
+.dim span { position: relative; }
+.dim-w { left: 0; right: 0; top: calc(100% + 8px); height: 18px; }
+.dim-w::before { left: 0; right: 0; top: 4px; height: 10px; border-width: 0 1px; background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat; }
+.dim-h { top: 0; bottom: 0; left: calc(100% + 8px); }
+.dim-h::before { top: 0; bottom: 0; left: 0; width: 8px; border-width: 1px 0; background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat; }
+.dim-h span { margin-left: 12px; }
+.zoom { position: absolute; left: 10px; top: 9px; right: 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; pointer-events: none; }
+.zoom > * { pointer-events: auto; }
+.zoom .btn, .zoom select { height: 26px; width: auto; padding: 0 9px; background: var(--chrome); display: inline-flex; align-items: center; gap: 6px; }
+.zoom select { padding: 0 2px 0 6px; }
+.zoom svg { width: 12px; height: 12px; }
+.zoom #play[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, #8886 1px, transparent 1px), linear-gradient(to bottom, #8886 1px, transparent 1px); }
+.no-dims .dim { display: none; }
+[data-backdrop="black"] { background: #0c0c0e; }
+[data-backdrop="grey"] { background: #7a7f87; }
+[data-backdrop="white"] { background: #fff; }
+[data-backdrop="sky"] { background: linear-gradient(#4a90d9, #bfe3ff); }
+[data-backdrop="grass"] { background: linear-gradient(#8ecbf0 0 55%, #5fa346 55% 62%, #467f35 62%); }
+[data-backdrop="cave"] { background: radial-gradient(ellipse at 50% 45%, #5a4636, #1b1512 75%); }
+[data-backdrop="color"] { background: var(--back); }
+[data-backdrop="image"] { background: center / cover no-repeat; }
+#zoomNote:empty { display: none; }
+#zoomNote { font-size: 12px; background: var(--chrome); padding: 2px 6px; border-radius: min(var(--radius), 4px); }
+
+/* ---------- Strip ---------- */
+.strip label { color: var(--muted); }
+.strip .grow { flex: 1; min-width: 60px; }
+.pair { display: flex; align-items: center; gap: 6px; }
+.pair .num { width: 58px; }
+.pair:has(:disabled) { opacity: .55; }
+
+/* ---------- Fields ---------- */
+.num, .txt, select {
+  width: 100%; min-width: 0; height: var(--row); padding: 0 7px;
+  background: var(--field); border: var(--border) solid var(--line-strong);
+  border-radius: min(var(--radius), 6px);
+}
+.num { appearance: textfield; -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
+.num::-webkit-inner-spin-button { display: none; }
+input[type="range"] { width: 100%; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+input[type="color"] {
+  flex: none; width: 34px; height: var(--row); padding: 0; cursor: pointer; overflow: hidden;
+  border: var(--border) solid var(--line-strong); border-radius: min(var(--radius), 6px); background: none;
+}
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0; }
+input[type="color"]::-moz-color-swatch { border: 0; }
+.txt[aria-invalid="true"] { border-color: #d8432f; box-shadow: 0 0 0 1px #d8432f; }
+
+/* ---------- Layer list ---------- */
+.layers { list-style: none; margin: 0; padding: 4px 6px 5px; display: grid; gap: 1px; background: var(--chrome); }
+.layer { position: relative; display: flex; align-items: center; height: 28px; border-radius: min(var(--radius), 8px); }
+.layer:hover { background: color-mix(in srgb, var(--select) 55%, transparent); }
+.layer:has([aria-pressed="true"]) { background: var(--select); box-shadow: inset 3px 0 0 var(--accent); }
+.layer-pick { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; background: none; text-align: left; border-radius: inherit; }
+.layer-pick canvas { width: 64px; height: 18px; flex: none; }
+.layer-pick [data-off] canvas, .layer[data-off] canvas { opacity: .25; }
+.layer[data-off] .layer-name { color: var(--muted); }
+.layer:has([aria-pressed="true"]) .layer-name { font-weight: 600; }
+.switch { position: relative; width: 30px; height: 16px; margin-right: 10px; flex: none; appearance: none; cursor: pointer; border: var(--border) solid var(--line-strong); border-radius: min(var(--radius), 8px); background: var(--field); }
+.switch::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: 10px; border-radius: min(var(--radius), 5px); background: var(--muted); transition: left .12s; }
+.switch:checked { background: var(--accent); border-color: var(--accent); }
+.switch:checked::before { left: calc(100% - 12px); background: var(--on-accent); }
+/* bigger hit area than the visible switch */
+.switch::after { content: ""; position: absolute; inset: -8px -10px; }
+
+/* ---------- Tabs ---------- */
+.tabs { display: flex; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; }
+.tab { flex: 1 1 auto; height: 32px; padding: 0 4px; border: 0; background: none; color: var(--muted); white-space: nowrap; border-bottom: 2px solid transparent; }
+.tab:hover { color: var(--text); }
+.tab[aria-pressed="true"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+.tab:focus-visible { outline-offset: -3px; }
+
+/* ---------- Properties ---------- */
+.props { --n: 5; --fixed: calc(var(--n) * var(--row) + (var(--n) - 1) * var(--gap) + 2 * var(--pad) + 1px); flex: 1; min-height: 0; overflow: auto; padding: var(--pad) 14px; }
+.rows { display: grid; gap: var(--gap); }
+.row { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 10px; align-items: center; height: var(--row); }
+.row > .row-label { color: var(--muted); }
+.ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ctl .unit { color: var(--muted); }
+.ctl .w3 { width: 54px; flex: none; }
+.ctl .hex { padding: 0 5px; }
+/* two colors and a swap button share one row */
+.ctl:has(input[type="color"] ~ input[type="color"]) { gap: 4px; }
+.ctl:has(input[type="color"] ~ input[type="color"]) :is(input[type="color"], .link) { width: 24px; }
+.ctl:has(input[type="color"] ~ input[type="color"]) .hex { padding: 0 3px; font-size: 12px; letter-spacing: -.02em; }
+.ctl .plus { width: 44px; flex: none; padding: 0 2px 0 6px; }
+.ctl .note { font-size: 12px; line-height: 1.15; }
+.ctl .btn { height: var(--row); padding: 0 8px; }
+.btn.small { height: 24px; padding: 0 9px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn[aria-busy="true"] { opacity: .6; cursor: progress; }
+.check { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; min-height: 24px; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.ctl .seg { flex: 1; height: var(--row); }
+.ctl .seg label { min-height: 0; }
+.off-note { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--muted); }
+.off-note p { margin: 0; max-width: 34ch; }
+
+/* Each field marks the side or corner it controls */
+.num.q { padding: 0 2px; text-align: center; }
+.side-0 { border-top: 3px solid var(--accent); } .side-1 { border-right: 3px solid var(--accent); }
+.side-2 { border-bottom: 3px solid var(--accent); } .side-3 { border-left: 3px solid var(--accent); }
+.corner { border-radius: 2px; }
+.corner-0 { border-top-left-radius: 12px; border-top: 3px solid var(--accent); border-left: 3px solid var(--accent); }
+.corner-1 { border-top-right-radius: 12px; border-top: 3px solid var(--accent); border-right: 3px solid var(--accent); }
+.corner-2 { border-bottom-right-radius: 12px; border-bottom: 3px solid var(--accent); border-right: 3px solid var(--accent); }
+.corner-3 { border-bottom-left-radius: 12px; border-bottom: 3px solid var(--accent); border-left: 3px solid var(--accent); }
+.link { width: 28px; height: var(--row); flex: none; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: min(var(--radius), 6px); margin-left: auto; }
+.link:hover { background: var(--select); }
+.link[aria-pressed="true"] { color: var(--text); }
+.link svg { width: 16px; height: 16px; }
+
+/* ---------- View menu ---------- */
+.menu {
+  position: absolute; right: 10px; top: calc(100% - 2px); width: 270px; padding: 12px;
+  background: var(--panel); border: var(--border) solid var(--line-strong);
+  border-radius: min(var(--radius), 8px); box-shadow: 0 10px 28px #0006; display: grid; gap: 12px;
+}
+#viewMenu { left: 0; right: auto; top: 32px; width: 292px; gap: 8px; z-index: 4; font-size: 13px; color: var(--text); padding: 10px; }
+#backSet { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.opt.back { padding: 4px 2px 3px; font-size: 12px; gap: 3px; }
+.swatch { width: 44px; height: 20px; border: 1px solid var(--line-strong); border-radius: min(var(--radius), 4px); }
+.swatch[data-backdrop="checker"] { background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 10px 10px; }
+.swatch[data-backdrop="color"] { background: conic-gradient(#e5484d, #ffc107, #28a745, #2f7de1, #a04de0, #e5484d); }
+.menu-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.menu fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 6px; }
+.menu legend { padding: 0; margin-bottom: 6px; color: var(--muted); }
+.opt { position: relative; flex: 1; display: grid; justify-items: center; gap: 5px; padding: 7px 4px 5px; border: 2px solid transparent; border-radius: min(var(--radius), 8px); cursor: pointer; }
+.opt:hover { background: var(--select); }
+.opt:has(:checked) { border-color: var(--accent); background: var(--select); }
+.opt:has(:focus-visible) { outline: 2px solid var(--text); }
+.opt input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.opt svg { width: 54px; height: 32px; }
+
+/* ---------- Library and code ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 5px; }
+.tile { width: 100%; min-width: 0; display: grid; justify-items: center; gap: 2px; padding: 5px 2px 4px; font-size: 12px; background: var(--chrome); border: var(--border) solid transparent; border-radius: min(var(--radius), 8px); }
+.tile:hover { border-color: var(--line-strong); background: var(--select); }
+.tile canvas { width: 84px; height: 28px; }
+.tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-wrap { position: relative; min-width: 0; }
+.tile-x { position: absolute; top: 1px; right: 1px; width: 24px; height: 24px; border: 0; background: var(--chrome); border-radius: inherit; color: var(--muted); font-size: 16px; line-height: 1; }
+.tile-x:hover { color: var(--text); }
+.save-form { margin-bottom: 10px; }
+.empty { margin: 0; color: var(--muted); max-width: 40ch; }
+.code-box { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.code { flex: 1; min-height: 60px; width: 100%; resize: none; padding: 8px; font: 12px/1.4 Consolas, Menlo, monospace; white-space: pre; tab-size: 2; color: var(--text); background: var(--field); border: var(--border) solid var(--line-strong); border-radius: min(var(--radius), 6px); }
+
+.toast {
+  display: flex; align-items: center; gap: 12px; max-width: 92vw;
+  position: fixed; left: 50%; top: 54px; transform: translateX(-50%); z-index: 9;
+  background: var(--text); color: var(--chrome); padding: 7px 14px; border-radius: min(var(--radius), 8px);
+}
+
+/* ---------- Timeline, test buttons, file preview ---------- */
+.timeline { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--chrome); border-radius: min(var(--radius), 8px); font-size: 12px; }
+.timeline .btn { width: 28px; height: 26px; flex: none; }
+.timeline input { flex: 1; min-width: 40px; }
+.timeline output { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.timeline select { width: 64px; height: 26px; padding: 0 2px 0 6px; flex: none; }
+.with-timeline .stage-scroll { bottom: 42px; }
+.figure.scene { padding: 42px 6px 10px; }
+.tests { display: flex; gap: 5px; }
+.tests .btn { height: 28px; padding: 0 9px; }
+.zoom { flex-wrap: wrap; }
+.zoom #show { max-width: 112px; }
+.tile[aria-pressed="true"] { border-color: var(--accent); background: var(--select); }
+.result { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: inherit; }
+.result-img { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; }
+.result-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.result .ctl { justify-content: center; }
+.result span { background: var(--chrome); padding: 5px 10px; border-radius: min(var(--radius), 6px); }
+.result .btn { background: var(--chrome); }
+
+/* ---------- Dock layout: needs room, small embeds always use the side panel ---------- */
+@media (min-width: 621px) and (min-height: 471px) {
+  [data-layout="dock"] .app { grid-template: "top" auto "stage" minmax(0, 1fr) "strip" auto "panel" auto / minmax(0, 1fr); }
+  [data-layout="dock"] .layers { grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 0 6px 5px; gap: 3px; }
+  [data-layout="dock"] .layer { height: 44px; }
+  [data-layout="dock"] .layer:has([aria-pressed="true"]) { box-shadow: inset 0 3px 0 var(--accent); }
+  [data-layout="dock"] .layer-pick { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; padding: 0 4px 0 8px; }
+  [data-layout="dock"] .layer-pick canvas { height: 14px; width: 50px; }
+  [data-layout="dock"] .switch { margin-right: 6px; width: 26px; }
+  [data-layout="dock"] .tabs { justify-content: flex-start; }
+  [data-layout="dock"] .tab { flex: 0 1 auto; padding: 0 12px; height: 29px; }
+  [data-layout="dock"] .props { --n: 2; flex: none; height: var(--fixed); }
+  [data-layout="dock"] .rows { grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 300px); column-gap: 28px; }
+  [data-layout="dock"] .code-box { flex-direction: row; }
+  [data-layout="dock"] .code-box .ctl { align-self: flex-start; width: 230px; }
+  [data-layout="dock"] .tiles { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+  [data-layout="dock"] .tile { padding: 2px 2px 1px; gap: 0; }
+  [data-layout="dock"] .tile canvas { width: 66px; height: 22px; }
+}
+@media (min-width: 621px) and (max-width: 940px) and (min-height: 471px) {
+  [data-layout="dock"] .rows { column-gap: 16px; grid-auto-columns: minmax(0, 1fr); }
+  [data-layout="dock"] .row { grid-template-columns: auto minmax(0, 1fr); gap: 7px; }
+  [data-layout="dock"] .layer { height: 28px; font-size: 12px; }
+  [data-layout="dock"] .layers { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px 3px; }
+  [data-layout="dock"] .layer-pick { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; }
+  [data-layout="dock"] .layer-pick canvas { width: 36px; height: 10px; }
+}
+@media (min-width: 621px) and (max-width: 860px) and (min-height: 471px) {
+  [data-layout="dock"] .rows { grid-template-rows: repeat(3, auto); }
+  [data-layout="dock"] .props { --n: 3; }
+}
+
+/* ---------- Less width ---------- */
+@media (max-width: 860px) {
+  .brand span { display: none; }
+  .strip { gap: 8px; padding-left: 8px; padding-right: 8px; }
+  .strip .grow { min-width: 40px; }
+  .pair { gap: 4px; }
+  .tests .btn { padding: 0 7px; }
+  .pair .num { width: 44px; padding: 0 4px; font-size: 14px; }
+}
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr) 300px; }
+  .top { gap: 5px; padding-left: 8px; padding-right: 8px; }
+  .top .seg label { padding: 0 8px; }
+  .top .btn { padding: 0 9px; }
+  .tab { font-size: 12px; }
+}
+@media (max-width: 700px) {
+  .brand svg { display: none; }
+  .brand { gap: 0; }
+  .top .seg label { padding: 0 6px; font-size: 12px; }
+  #lookBtn { font-size: 0; gap: 0; }
+  #lookBtn svg { display: block; }
+}
+@media (min-width: 621px) and (max-width: 760px) {
+  .strip { gap: 6px; }
+  .strip .grow { display: none; } /* the bar itself can be dragged */
+  #stripSimple .grow { display: block; }
+  .zoom { gap: 4px; }
+  .zoom .btn { padding: 0 7px; }
+  .zoom #show { max-width: 88px; }
+  #zoomNote:not(.error) { display: none; }
+  .tests { margin-left: auto; gap: 3px; }
+  .tests .btn { padding: 0 5px; }
+  .strip .pair .num { width: 40px; }
+}
+@media (max-width: 420px) { .top .seg label { padding: 0 4px; } }
+
+/* ---------- Less height ---------- */
+@media (max-height: 520px) and (min-width: 621px) {
+  .layers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .layer { height: 26px; font-size: 12px; letter-spacing: -.01em; }
+  .layer-pick { padding: 0 2px 0 7px; }
+  .layer-pick canvas { display: none; }
+  .switch { margin-right: 5px; width: 24px; }
+}
+@media (max-height: 470px) {
+  .top { padding-top: 5px; padding-bottom: 5px; }
+  .strip { padding-top: 5px; padding-bottom: 5px; }
+  .tab { height: 28px; }
+  .figure { padding-top: 40px; }
+  .layout-choice { display: none !important; }
+}
+
+/* ---------- Phones: one stacked layout ---------- */
+@media (max-width: 620px) {
+  .app { grid-template: "top" auto "stage" minmax(100px, 1fr) "strip" auto "panel" auto / minmax(0, 1fr); }
+  .top { flex-wrap: wrap; row-gap: 6px; }
+  .top .seg { order: 9; flex: 1 0 100%; }
+  .top .seg label { font-size: 13px; }
+  .brand svg { display: block; }
+  .strip { flex-wrap: wrap; row-gap: 4px; padding-top: 4px; padding-bottom: 6px; }
+  .strip .grow { flex: 1 0 100%; order: -1; }
+  .layers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .layer { height: 34px; font-size: 12px; letter-spacing: -.02em; }
+  .layer-pick { padding: 0 1px 0 6px; }
+  .layer-pick canvas { display: none; }
+  .switch { margin-right: 4px; width: 22px; }
+  .switch::before { width: 8px; }
+  .switch:checked::before { left: calc(100% - 10px); }
+  .props { --n: 5; flex: none; height: var(--fixed); }
+  [data-view="animate"] .props, [data-view="export"] .props { --n: 6; }
+  .layout-choice { display: none !important; }
+}
+@media (max-width: 359px) {
+  .layer { font-size: 11px; height: 30px; }
+  .switch { display: none; }
+}
+@media (max-width: 620px) and (max-height: 600px) { .props { --n: 4 !important; } }
+@media (pointer: coarse) and (max-height: 560px) { :root { --row: 28px; } .layer { height: 27px; } }
+@media (pointer: coarse) {
+  .num, .txt, select { font-size: 16px; }
+  .ctl .w3 { padding: 0 4px; }
+  .top .btn { height: 36px; }
+  .top .seg label { min-height: 32px; }
+  .zoom .btn, .zoom select { height: 32px; font-size: 13px; }
+  .tile-x { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <h1 class="brand">
+      <svg viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="currentColor" d="M2 0h2v1h1v1h1V1h1V0h2v1h1v1h1v2h-1v1H9v1H8v1H7v1H6v1H5V8H4V7H3V6H2V5H1V4H0V2h1V1h1z"/>
+        <path fill="#e5484d" d="M2 1h2v1h1v1h1V2h1V1h2v1h1v2H9v1H8v1H7v1H6v1H5V7H4V6H3V5H2V4H1V2h1z"/>
+        <path fill="#fff" d="M2 2h1v1H2z"/>
+      </svg>
+      <span>Health Bar Generator</span>
+    </h1>
+    <div class="seg" role="radiogroup" aria-label="Section">
+      <label><input type="radio" name="view" value="simple">Simple</label>
+      <label><input type="radio" name="view" value="advanced" checked>Advanced</label>
+      <label><input type="radio" name="view" value="animate">Animate</label>
+      <label><input type="radio" name="view" value="export">Export</label>
+      <label><input type="radio" name="view" value="library">Library</label>
+    </div>
+    <button class="btn icon-btn" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.500 6.500 6 10M3 6.500h6a4 4 0 010 8H7"/></svg></button>
+    <button class="btn icon-btn" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l3.500 3.500L10 10M13 6.500H7a4 4 0 000 8h2"/></svg></button>
+    <button class="btn" id="lookBtn" aria-expanded="false" aria-controls="lookMenu" aria-label="Change UI" title="Change UI"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.500" y="2.500" width="13" height="11"/><path d="M9.500 2.500v11"/></svg>Change UI</button>
+    <button class="btn primary" id="save">Save PNG</button>
+
+    <div class="menu" id="lookMenu" hidden>
+      <fieldset class="layout-choice" id="layoutSet">
+        <legend>Layout</legend>
+        <label class="opt"><input type="radio" name="layout" value="side">
+          <svg viewBox="0 0 54 32" aria-hidden="true"><rect x="1" y="1" width="52" height="30" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="36" y="2" width="16" height="28" fill="currentColor" opacity=".45"/><rect x="8" y="13" width="22" height="5" fill="currentColor"/></svg>
+          Side panel</label>
+        <label class="opt"><input type="radio" name="layout" value="dock">
+          <svg viewBox="0 0 54 32" aria-hidden="true"><rect x="1" y="1" width="52" height="30" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="2" y="20" width="50" height="10" fill="currentColor" opacity=".45"/><rect x="10" y="9" width="34" height="5" fill="currentColor"/></svg>
+          Bottom dock</label>
+      </fieldset>
+      <fieldset id="lookSet"><legend>Look</legend></fieldset>
+    </div>
+  </header>
+
+  <main class="stage" id="stage" data-backdrop="checker">
+    <div class="stage-scroll" id="stageScroll">
+      <div class="figure" id="figure">
+        <div class="figure-in">
+          <canvas id="bar" role="img" aria-label="Health bar preview"></canvas>
+          <div id="grid" hidden></div>
+          <div class="dim dim-w"><span id="dimW"></span></div>
+          <div class="dim dim-h"><span id="dimH"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="zoom">
+      <button class="btn" id="play" aria-pressed="false"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg><span>Play</span></button>
+      <select id="zoom" aria-label="Zoom" title="Zoom"></select>
+      <select id="show" aria-label="What the preview shows" title="What the preview shows"></select>
+      <button class="btn" id="viewBtn" aria-expanded="false" aria-controls="viewMenu">Backdrop</button>
+      <span id="zoomNote"></span>
+      <div class="menu" id="viewMenu" hidden>
+        <fieldset id="backSet"><legend class="sr">Background</legend></fieldset>
+        <div class="menu-row"><input type="color" id="backColor" aria-label="Background color" title="Background color"><button class="btn small" id="backImage">Use a screenshot</button></div>
+        <div class="menu-row">
+          <label class="check"><input type="checkbox" id="pref-sizes">Sizes</label>
+          <label class="check"><input type="checkbox" id="pref-grid">Pixel grid (from 300%)</label>
+        </div>
+      </div>
+    </div>
+    <div class="timeline" id="timeline" hidden>
+      <button class="btn icon-btn" id="prevFrame" aria-label="Previous frame" title="Previous frame"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 3v10L5 8zM3 3h2v10H3z"/></svg></button>
+      <button class="btn icon-btn" id="nextFrame" aria-label="Next frame" title="Next frame"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3l7 5-7 5zM11 3h2v10h-2z"/></svg></button>
+      <input type="range" id="scrub" min="0" value="0" aria-label="Frame">
+      <output id="frameNo" for="scrub"></output>
+      <select id="speed" aria-label="Playback speed" title="Playback speed, only for the preview"></select>
+    </div>
+    <div class="result" id="result" role="dialog" aria-label="Preview of the file" hidden>
+      <div class="result-img"><img id="resultImg" alt="The exported animation"></div>
+      <div class="ctl"><span id="resultNote"></span><button class="btn" id="resultClose">Close</button></div>
+    </div>
+  </main>
+
+  <section class="strip" id="stripAdvanced" aria-label="Values">
+    <div class="pair"><label for="curN">HP</label><input class="num" id="curN" type="number" min="0" data-key="currentHp"></div>
+    <input class="grow" type="range" min="0" data-key="currentHp" id="curR" aria-label="Current HP">
+    <div class="pair"><label for="maxN">Max</label><input class="num" id="maxN" type="number" min="1" data-key="maxHp"></div>
+    <div class="pair" id="dmgPair"><label for="dmgN">Damage</label><input class="num" id="dmgN" type="number" min="0" data-key="dmgAmount" title="HP lost per hit"></div>
+    <div class="tests"><button class="btn" id="hit" title="Try a hit">Hit</button><button class="btn" id="heal" title="Try healing">Heal</button></div>
+  </section>
+  <section class="strip" id="stripSimple" aria-label="Values" hidden>
+    <label for="proR">Progress</label>
+    <input class="grow" type="range" min="0" id="proR" data-key="sProgress">
+    <output id="proOut" for="proR"></output>
+  </section>
+
+  <aside class="panel" aria-label="Settings">
+    <ul class="layers" id="layers" aria-label="Layers"></ul>
+    <div class="tabs" id="tabs"></div>
+    <div class="props" id="props"></div>
+  </aside>
+</div>
+<div class="sr" role="status" id="status"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ============================== State ============================== */
+const each = (key, v) => Object.fromEntries([0, 1, 2, 3].map(i => [key + i, v]));
+/* Every layer has the same box, fill and effect settings, stored as <layer><Setting> */
+const part = (p, color, g1, g2, over = {}) => Object.fromEntries(Object.entries({
+  Fill: 'solid', Color: color, Grad1: g1, Grad2: g2, MidOn: false, Mid: g2, Angle: 90, Tile: 8, Span: 'fill',
+  Hp0: '#e5484d', Hp1: '#ffc107', Hp2: '#28a745',
+  ...each('Margin', 0), ...each('Padding', 0), ...each('Radius', 0), Curve: 'round',
+  BorderWidth: 0, BorderStyle: 'solid', BorderColor: '#101418', PlateOn: false, PlateColor: '#1f2b3a',
+  Opacity: 100, Shine: 0, Shade: 0, ShadowX: 0, ShadowY: 0, ShadowBlur: 0, ShadowColor: '#000000', ...over,
+}).map(([k, v]) => [p + k, v]));
+const DEFAULTS = Object.freeze({
+  name: 'health-bar',
+  width: 400, height: 40, dir: 'left', slant: 0, clip: 'box', pixel: 1, palette: 'none', hue: 0, sat: 100, bright: 100,
+  maxHp: 100, currentHp: 80, dmgOn: false, dmgAmount: 15, shieldOn: false, shieldAmount: 20, shieldPlace: 'after',
+  hpLow: 25, hpMid: 50,
+  ...part('frame', '#888888', '#888888', '#444444', { BorderColor: '#888888' }),
+  ...part('bg', '#444444', '#444444', '#888888', each('Radius', 8)),
+  ...part('dmg', '#ffc107', '#ffc107', '#ffe082', each('Radius', 8)),
+  ...part('health', '#28a745', '#28a745', '#84e19a', each('Radius', 8)),
+  ...part('shield', '#4aa8ff', '#4aa8ff', '#b5dcff', each('Radius', 8)),
+  ...part('steps', '#1a1a1a', '#1a1a1a', '#555555'),
+  stepsOn: false, stepsStyle: 'line', stepsCount: 10, stepsWidth: 2, stepsSlant: 0, stepsSnap: 'off',
+  ...part('text', '#ffffff', '#ffffff', '#ffd76a', each('Radius', 4)),
+  textOn: true, textContent: '{current} / {max}', textFont: 'system', textFontName: '', textFontData: '', textSize: 16,
+  textWeight: 'bold', textItalic: false, textCase: 'none', textAlign: 'center', textPlace: 'middle',
+  textOffX: 0, textOffY: 0, textSpacing: 0, textOutline: 0, textOutlineColor: '#000000',
+  // The label has the same settings as the text, see asText()
+  ...part('label', '#ffffff', '#ffffff', '#ffd76a', each('Radius', 4)),
+  labelOn: false, labelContent: 'HP', labelFont: 'system', labelFontName: '', labelSize: 16,
+  labelWeight: 'bold', labelItalic: false, labelCase: 'none', labelAlign: 'left', labelPlace: 'middle',
+  labelOffX: 8, labelOffY: 0, labelSpacing: 0, labelOutline: 0, labelOutlineColor: '#000000',
+  ...part('icon', '#e5484d', '#ff8a8a', '#c2182b', each('Radius', 6)),
+  iconOn: false, iconType: 'heart', iconImage: '', iconSize: 36, iconPlace: 'before', iconOffX: -6, iconOffY: 0,
+  iconOutline: 0, iconOutlineColor: '#101418',
+  animType: 'drain', animFrames: 24, animFps: 12, animRepeat: 'loop', animEase: 'linear', animStrength: 60,
+  animAlso: 'none', animHold: 0, animLow: 0, animHigh: 100,
+  expFormat: 'png', expScale: 1, expMethod: 'pixel', expBgOn: false, expBg: '#ffffff',
+  sheetFrom: 'hp', sheetFrames: 11, sheetCols: 1, sheetGap: 0,
+  moveFormat: 'gif', moveMatte: '#1a1a1a', layerCanvas: 'same', layerFill: 'full', layerPick: 'health', engine: 'godot',
+  // Simple generator
+  sWidth: 200, sHeight: 20, sRadius: 0, sSteps: 10, sProgress: 5, sColor: '#129e74', sBg: '#666666',
+});
+let state = { ...DEFAULTS };
+/* Templates replace the look; these keys stay as the user set them */
+const KEEP = /^(name|maxHp|currentHp|anim|exp|sheet|move|layer|engine|s[A-Z])/;
+
+/* ============================== Options ============================ */
+const OPT = {
+  Fill: { solid: 'Solid', gradient: 'Gradient', radial: 'Radial gradient', bands: 'Color bands', stripes: 'Stripes', checker: 'Checker', dots: 'Dots', hp: 'Color by HP' },
+  Curve: { round: 'Round', smooth: 'Smooth', cut: 'Cut', scoop: 'Scooped', step: 'Notched', stairs: 'Pixel stairs' },
+  BorderStyle: { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', double: 'Double', raised: 'Raised', sunken: 'Sunken', none: 'None' },
+  Span: { fill: 'Filled part', bar: 'Whole bar' },
+  dir: { left: 'Left', right: 'Right', bottom: 'Bottom', top: 'Top', center: 'Center' },
+  clip: { box: 'Frame shape', bg: 'Background shape', none: 'Off' },
+  palette: { none: 'All colors', gameboy: 'Game Boy', pico: 'PICO-8', cga: 'CGA', sweetie: 'Sweetie 16', mono: 'Black and white' },
+  shieldPlace: { after: 'After health', over: 'Over health' },
+  stepsStyle: { line: 'Lines', tick: 'Ticks', gap: 'Gaps', pill: 'Blocks', heart: 'Hearts', pxheart: 'Pixel hearts', star: 'Stars', diamond: 'Diamonds', circle: 'Circles', bolt: 'Bolts', drop: 'Drops' },
+  stepsSnap: { off: 'Off', whole: 'Whole segments', half: 'Half segments' },
+  textFont: { system: 'System', px5: 'Pixel (built in)', px3: 'Tiny pixel (built in)', arial: 'Arial', verdana: 'Verdana', trebuchet: 'Trebuchet', impact: 'Impact', georgia: 'Georgia', times: 'Times', palatino: 'Palatino', courier: 'Courier', consolas: 'Consolas', comic: 'Comic Sans', bahnschrift: 'Bahnschrift', name: 'Other installed font', file: 'Font file' },
+  textWeight: { lighter: 'Lighter', normal: 'Normal', bold: 'Bold', bolder: 'Bolder' },
+  textCase: { none: 'As typed', upper: 'UPPER', lower: 'lower' },
+  textAlign: { left: 'Left', center: 'Center', right: 'Right' },
+  textPlace: { above: 'Above the bar', top: 'Top', middle: 'Middle', bottom: 'Bottom', below: 'Below the bar' },
+  iconType: { heart: 'Heart', pxheart: 'Pixel heart', shield: 'Shield', skull: 'Skull', sword: 'Sword', star: 'Star', bolt: 'Bolt', drop: 'Drop', flame: 'Flame', potion: 'Potion', crown: 'Crown', plus: 'Plus', diamond: 'Diamond', circle: 'Circle', image: 'Own image' },
+  iconPlace: { before: 'Before the bar', left: 'Inside left', center: 'Center', right: 'Inside right', after: 'After the bar' },
+  animType: { drain: 'Drain', refill: 'Refill', hit: 'Take damage', heal: 'Heal', fight: 'Battle demo', appear: 'Appear', vanish: 'Vanish', pulse: 'Pulse', flash: 'Flash', alarm: 'Low HP alarm', glow: 'Glow', sweep: 'Light sweep', scroll: 'Moving pattern', liquid: 'Liquid', pop: 'Pop', shake: 'Shake' },
+  animAlso: { none: 'Nothing else', pulse: 'Pulse', flash: 'Flash', alarm: 'Low HP alarm', glow: 'Glow', sweep: 'Light sweep', scroll: 'Moving pattern', liquid: 'Liquid', pop: 'Pop', shake: 'Shake' },
+  animRepeat: { loop: 'Loop', pingpong: 'Back and forth', once: 'Once' },
+  animEase: { linear: 'Even', out: 'Slow end', inout: 'Slow start and end', bounce: 'Bounce' },
+  expFormat: { png: 'PNG', set: 'PNG in 1x, 2x and 4x (ZIP)', webp: 'WebP', jpeg: 'JPG' },
+  expMethod: { pixel: 'Sharp pixels', smooth: 'Redraw smooth' },
+  sheetFrom: { hp: 'HP steps', anim: 'Animation' },
+  moveFormat: { gif: 'GIF', apng: 'Animated PNG', zip: 'PNG frames (ZIP)' },
+  layerCanvas: { same: 'Same size', trim: 'Trimmed' },
+  layerFill: { full: 'Full bars', current: 'Current HP' },
+  layerPick: { icon: 'Icon', label: 'Label', text: 'Text', frame: 'Frame', steps: 'Segments', shield: 'Shield', health: 'Health', dmg: 'Damage', bg: 'Background' },
+  engine: { godot: 'Godot 4', unity: 'Unity', phaser: 'Phaser 3', html: 'HTML and CSS' },
+};
+const base = key => key.replace(/^label/, 'text'); // both texts share options and limits
+const optionsOf = key => OPT[base(key)] || OPT[(/(Fill|Curve|BorderStyle|Span)$/.exec(key) || [])[1]];
+/* Integer limits: [min, max] */
+const LIMITS = {
+  width: [10, 4096], height: [1, 4096], sWidth: [10, 4096], sHeight: [1, 4096], sSteps: [2, 100], slant: [-60, 60], pixel: [1, 16],
+  maxHp: [1, 1e9], currentHp: [0, 1e9], dmgAmount: [0, 1e9], shieldAmount: [0, 1e9],
+  stepsCount: [2, 1000], stepsSlant: [-60, 60], textSize: [1, 1000], textSpacing: [-20, 100], iconSize: [4, 1024],
+  animFrames: [2, 120], animFps: [1, 50], expScale: [1, 16], sheetFrames: [2, 240], sheetCols: [1, 64], sheetGap: [0, 64], animHold: [0, 120], hue: [-180, 180], sat: [0, 200], bright: [0, 200],
+};
+const limitsOf = key => LIMITS[base(key)]
+  || (/Angle$/.test(key) ? [0, 360] : /Opacity$|Shine$|Shade$|Strength$|^hp(Low|Mid)$|^anim(Low|High)$/.test(key) ? [0, 100]
+    : /(Off|Shadow)[XY]$/.test(key) ? [-500, 500] : /ShadowBlur$/.test(key) ? [0, 100] : /Tile$/.test(key) ? [1, 200]
+      : /^(?!frame).*Margin\d$/.test(key) ? [-500, 2048] : [0, 2048]);
+const clampTo = (key, v) => { const [lo, hi] = limitsOf(key); return Math.min(hi, Math.max(lo, Math.round(Number(v)) || 0)); };
+const hex = t => {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(t).trim());
+  if (!m) return null;
+  const d = m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1];
+  return '#' + d.toLowerCase();
+};
+/* Keeps only known, valid settings from a file, a save or a template */
+function cleanState(raw, base = DEFAULTS) {
+  const out = { ...base };
+  for (const [k, def] of Object.entries(DEFAULTS)) {
+    const v = raw?.[k];
+    if (typeof v !== typeof def || !Object.hasOwn(raw, k)) continue;
+    if (typeof def === 'number') { if (Number.isFinite(v)) out[k] = clampTo(k, v); }
+    else if (typeof def === 'boolean') out[k] = v;
+    else if (optionsOf(k)) { if (Object.hasOwn(optionsOf(k), v)) out[k] = v; }
+    else if (def.startsWith('#')) out[k] = hex(v) || out[k];
+    else if (k === 'iconImage') out[k] = /^data:image\//.test(v) ? v : '';
+    else if (k === 'textFontData') out[k] = /^data:/.test(v) ? v : '';
+    else out[k] = v.slice(0, 200);
+  }
+  out.sProgress = Math.min(out.sProgress, out.sSteps);
+  return out;
+}
+
+/* ============================ Shape tools ========================== */
+const four = (s, k) => [s[k + 0], s[k + 1], s[k + 2], s[k + 3]];
+const rectIn = (r, [t, e, b, l]) => ({ x: r.x + l, y: r.y + t, w: r.w - l - e, h: r.h - t - b });
+const inset = (r, d) => rectIn(r, [d, d, d, d]);
+const borderOf = (s, p) => s[p + 'BorderStyle'] === 'none' ? 0 : s[p + 'BorderWidth'];
+/* Radius of a curve that runs d px further inside */
+const innerRadii = (radii, d, curve) => radii.map(v => Math.max(0, v - d * ({ cut: .586, scoop: 0, step: 0 }[curve] ?? 1)));
+
+/* One corner from the side edge (0,1) to the top edge (1,0), in units of the radius */
+const ARC = Array.from({ length: 25 }, (_, i) => i / 24 * Math.PI / 2);
+const CORNER = {
+  round: ARC.map(a => [1 - Math.cos(a), 1 - Math.sin(a)]),
+  smooth: ARC.map(a => [1 - Math.max(0, Math.cos(a)) ** .5, 1 - Math.sin(a) ** .5]),
+  cut: [[0, 1], [1, 0]],
+  scoop: ARC.map(a => [Math.sin(a), Math.cos(a)]),
+  step: [[0, 1], [1, 1], [1, 0]],
+  stairs: [[0, 1], [0, .6], [.2, .6], [.2, .2], [.6, .2], [.6, 0], [1, 0]],
+};
+function outlineOf({ x, y, w, h }, radii, curve) {
+  if (w <= 0 || h <= 0) return [];
+  const [a, b, c, d] = radii, f = Math.min(1, w / (a + b), w / (c + d), h / (a + d), h / (b + c));
+  const go = CORNER[curve], back = [...go].reverse(), pts = [];
+  const add = (r, list, fx, fy) => { if (r * f <= 0) pts.push([fx(0), fy(0)]); else for (const [p, q] of list) pts.push([fx(p * r * f), fy(q * r * f)]); };
+  const L = v => x + v, R = v => x + w - v, T = v => y + v, B = v => y + h - v;
+  add(a, go, L, T); add(b, back, R, T); add(c, go, R, B); add(d, back, L, B);
+  return pts;
+}
+function trace(c, pts) {
+  pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+  if (pts.length) c.closePath();
+}
+function drawBorder(c, r, b, style, color, radii, curve) {
+  if (b <= 0 || r.w <= 0 || r.h <= 0) return;
+  c.fillStyle = c.strokeStyle = color;
+  const ring = (d, t) => {
+    c.beginPath();
+    trace(c, outlineOf(inset(r, d), innerRadii(radii, d, curve), curve));
+    trace(c, outlineOf(inset(r, d + t), innerRadii(radii, d + t, curve), curve));
+  };
+  if (style === 'double' && b >= 3) {
+    const t = Math.ceil(b / 3);
+    ring(0, t); c.fill('evenodd'); ring(b - t, t); c.fill('evenodd');
+  } else if (style === 'dashed' || style === 'dotted') {
+    const pts = outlineOf(inset(r, b / 2), innerRadii(radii, b / 2, curve), curve);
+    if (!pts.length) return;
+    const len = pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
+    const dot = style === 'dotted' && b > 1, dash = style === 'dashed' ? b * 2 : b;
+    const period = len / Math.max(1, Math.round(len / (dash * 2)));
+    c.save();
+    c.lineWidth = b; c.lineCap = dot ? 'round' : 'butt';
+    c.setLineDash(dot ? [.01, period - .01] : [period / 2, period / 2]);
+    c.beginPath(); trace(c, pts); c.stroke();
+    c.restore();
+  } else {
+    ring(0, b); c.fill('evenodd');
+    if (style === 'raised' || style === 'sunken') {
+      const { x, y, w, h } = r, up = style === 'raised';
+      const half = (list, light) => { c.fillStyle = light ? '#ffffff66' : '#00000066'; c.beginPath(); trace(c, list); c.fill(); };
+      c.save(); ring(0, b); c.clip('evenodd');
+      half([[x, y], [x + w, y], [x + w - b, y + b], [x + b, y + b], [x + b, y + h - b], [x, y + h]], up);
+      half([[x + w, y + h], [x, y + h], [x + b, y + h - b], [x + w - b, y + h - b], [x + w - b, y + b], [x + w, y]], !up);
+      c.restore();
+    }
+  }
+}
+
+/* =============================== Fills ============================= */
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+const tiles = new Map();
+function tile(kind, size, c1, c2) {
+  const id = [kind, size, c1, c2].join();
+  if (tiles.has(id)) return tiles.get(id);
+  if (tiles.size > 60) tiles.clear();
+  const k = 4, n = size * 2 * k, t = document.createElement('canvas'), c = t.getContext('2d');
+  t.width = n; t.height = kind === 'stripes' ? k : n;
+  c.fillStyle = c1; c.fillRect(0, 0, n, n);
+  c.fillStyle = c2;
+  if (kind === 'stripes') c.fillRect(n / 2, 0, n / 2, n);
+  else if (kind === 'checker') { c.fillRect(n / 2, 0, n / 2, n / 2); c.fillRect(0, n / 2, n / 2, n / 2); }
+  else { c.beginPath(); c.arc(n / 2, n / 2, n / 4, 0, 7); c.fill(); }
+  tiles.set(id, t);
+  return t;
+}
+function paintOf(c, s, p, filled, whole, v, fx) {
+  const type = s[p + 'Fill'], c1 = s[p + 'Grad1'], c2 = s[p + 'Grad2'];
+  const r = s[p + 'Span'] === 'bar' ? whole : filled, mx = r.x + r.w / 2, my = r.y + r.h / 2;
+  const stops = g => { g.addColorStop(0, c1); if (s[p + 'MidOn']) g.addColorStop(.5, s[p + 'Mid']); g.addColorStop(1, c2); };
+  if (type === 'solid') return s[p + 'Color'];
+  if (type === 'hp') { const pc = v.left / v.max * 100; return s[p + (pc <= s.hpLow ? 'Hp0' : pc <= s.hpMid ? 'Hp1' : 'Hp2')]; }
+  if (type === 'gradient' || type === 'bands') {
+    const a = s[p + 'Angle'] * Math.PI / 180, sx = Math.sin(a), cy = -Math.cos(a), half = (Math.abs(r.w * sx) + Math.abs(r.h * cy)) / 2;
+    const g = c.createLinearGradient(mx - sx * half, my - cy * half, mx + sx * half, my + cy * half);
+    if (type === 'gradient') stops(g);
+    else {
+      const n = Math.min(32, Math.max(2, s[p + 'Tile']));
+      for (let i = 0; i < n; i++) { const col = mix(c1, c2, i / (n - 1)); g.addColorStop(i / n, col); g.addColorStop((i + 1) / n, col); }
+    }
+    return g;
+  }
+  if (type === 'radial') {
+    const g = c.createRadialGradient(mx, my, 0, mx, my, Math.max(1, Math.hypot(r.w, r.h) / 2));
+    stops(g);
+    return g;
+  }
+  const size = s[p + 'Tile'], pat = c.createPattern(tile(type, size, c1, c2), 'repeat');
+  pat.setTransform(new DOMMatrix().translate(whole.x, whole.y).rotate(type === 'stripes' ? s[p + 'Angle'] - 90 : 0).translate((fx.phase || 0) * size * 2, 0).scale(.25));
+  return pat;
+}
+
+/* =============================== Icons ============================= */
+/* Path, and its size if it is not 24 x 24 */
+const ICONS = {
+  heart: ['M12 21.5C5 16 1.5 12 1.5 7.8 1.5 4.6 4 2.5 6.8 2.5c2.2 0 4 1.2 5.2 3 1.2-1.800 3-3 5.2-3 2.8 0 5.300 2.100 5.300 5.300 0 4.200-3.500 8.200-10.500 13.700z'],
+  pxheart: ['M2 0h2v1h1v1h1V1h1V0h2v1h1v1h1v2h-1v1H9v1H8v1H7v1H6v1H5V8H4V7H3V6H2V5H1V4H0V2h1V1h1z', 11, 9],
+  star: ['M12 1.2l3.2 6.9 7.5.9-5.500 5.200 1.400 7.400L12 18l-6.600 3.600 1.400-7.400L1.300 9l7.500-.9z'],
+  shield: ['M12 1.5l9 3.2v6.8c0 5.3-3.7 9.2-9 11-5.300-1.800-9-5.700-9-11V4.700z'],
+  bolt: ['M14 1L3.5 14H11l-1.500 9L20.500 9.500H13z'],
+  drop: ['M12 1.5c4 5 7 8.7 7 12.8a7 7 0 01-14 0c0-4.100 3-7.800 7-12.800z'],
+  plus: ['M8.5 2h7v6.5H22v7h-6.5V22h-7v-6.5H2v-7h6.5z'],
+  diamond: ['M12 1l9 11-9 11-9-11z'],
+  circle: ['M12 1.5a10.5 10.5 0 100 21 10.5 10.5 0 000-21z'],
+  crown: ['M2.5 20L1 6l6 5 5-8 5 8 6-5-1.500 14z'],
+  flame: ['M12.5 1c1 4.5 6.5 7 6.5 13.5 0 4.5-3 8-7 8s-7-3-7-7c0-3 1.500-4.800 3-6.500.3 1.600 1 2.500 2 3 .2-4 .5-7.500 2.500-11z'],
+  skull: ['M12 1.5C6.5 1.5 2.5 5 2.5 10c0 3 1.5 5 3.5 6.5V21c0 .8.7 1.5 1.5 1.5h9c.8 0 1.500-.7 1.500-1.500v-4.500c2-1.500 3.500-3.500 3.500-6.500 0-5-4-8.500-9.500-8.500zM8 8.500a2.500 2.500 0 110 5 2.500 2.500 0 010-5zm8 0a2.500 2.500 0 110 5 2.500 2.500 0 010-5zM12 14l1.500 3h-3z'],
+  sword: ['M22.5 1.5L22 6.5 10.8 16.2l2.4 2.4-1.900 1.900-3-3-4.300 4.400-1.900-1.900 4.400-4.300-3-3 1.900-1.900 2.400 2.400L17.500 2z'],
+  potion: ['M8.5 1.5h7V4H14v4.5c4 1.2 6.5 4 6.5 7.5 0 4-3 6.5-8.500 6.500S3.500 20 3.500 16c0-3.500 2.500-6.300 6.500-7.500V4H8.500z'],
+};
+const iconPaths = {};
+/* The icon as a path that fits the given box */
+function iconPath(id, r) {
+  const [d, w = 24, h = 24] = ICONS[id], k = Math.min(r.w / w, r.h / h), out = new Path2D();
+  iconPaths[id] ??= new Path2D(d);
+  out.addPath(iconPaths[id], new DOMMatrix().translate(r.x + (r.w - w * k) / 2, r.y + (r.h - h * k) / 2).scale(k));
+  return out;
+}
+let userImage = null; // decoded state.iconImage
+
+/* =============================== Text ============================== */
+const STACK = {
+  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  arial: 'Arial, Helvetica, sans-serif', verdana: 'Verdana, Geneva, sans-serif', trebuchet: '"Trebuchet MS", sans-serif',
+  impact: 'Impact, "Arial Narrow Bold", sans-serif', georgia: 'Georgia, serif', times: '"Times New Roman", Times, serif',
+  palatino: '"Palatino Linotype", Palatino, serif', courier: '"Courier New", Courier, monospace', consolas: 'Consolas, Menlo, monospace',
+  comic: '"Comic Sans MS", "Comic Sans", cursive', bahnschrift: 'Bahnschrift, "DIN Alternate", sans-serif',
+};
+const WEIGHT = { lighter: 100, normal: 400, bold: 700, bolder: 900 };
+const GLYPHS = { // bitmap rows per character, one digit per row
+  px5: {"A":"ehhvhhh","B":"uhhuhhu","C":"ehggghe","D":"uhhhhhu","E":"vgguggv","F":"vgguggg","G":"ehgnhhf","H":"hhhvhhh","I":"e44444e","J":"72222ic","K":"hikokih","L":"ggggggv","M":"hrllhhh","N":"hhpljhh","O":"ehhhhhe","P":"uhhuggg","Q":"ehhhlid","R":"uhhukih","S":"fgge11u","T":"v444444","U":"hhhhhhe","V":"hhhhha4","W":"hhhllrh","X":"hha4ahh","Y":"hha4444","Z":"v1248gv","0":"ehjlphe","1":"4c4444e","2":"eh168gv","3":"v2421he","4":"26aiv22","5":"vgu11he","6":"68guhhe","7":"v124888","8":"ehhehhe","9":"ehhf12c","/":"11248gg","%":"op248j3",":":"0cc0cc0",".":"00000cc",",":"0000c48","-":"000v000","+":"044v440","!":"4444004","?":"eh12404","(":"2488842",")":"8422248","'":"4480000","#":"aavavaa","*":"04lel40","=":"00v0v00"},
+  px3: {"0":"75557","1":"26227","2":"71747","3":"71717","4":"55711","5":"74717","6":"74757","7":"71111","8":"75757","9":"75717","A":"25755","B":"65656","C":"34443","D":"65556","E":"74647","F":"74644","G":"34553","H":"55755","I":"72227","J":"11152","K":"55655","L":"44447","M":"57755","N":"65555","O":"25552","P":"65644","Q":"25563","R":"65655","S":"34216","T":"72222","U":"55557","V":"55552","W":"55775","X":"55255","Y":"55222","Z":"71247","/":"11244","%":"51245",":":"02020",".":"00002",",":"00024","-":"00700","+":"02720","!":"22202","?":"71202","(":"12221",")":"42224","'":"22000","#":"57575","*":"52500","=":"07070"},
+};
+const PIXEL_FONT = { px5: { w: 5, h: 7, base: 32 }, px3: { w: 3, h: 5, base: 8 } };
+function textOf(s, v) {
+  const r = Math.round, map = { current: r(v.cur), max: r(v.max), percent: r(v.left / v.max * 100), left: r(v.left), missing: r(v.max - v.left), damage: r(v.dmg), shield: r(v.shield) };
+  const t = s.textContent.replace(/\{(\w+)\}/g, (all, k) => Object.hasOwn(map, k) ? map[k] : all);
+  return s.textCase === 'upper' ? t.toUpperCase() : s.textCase === 'lower' ? t.toLowerCase() : t;
+}
+/* The label is drawn by the text code: this puts its settings in the place of the text settings */
+const LABEL_KEYS = Object.keys(DEFAULTS).filter(k => k.startsWith('label'));
+const asText = s => { const o = { ...s }; for (const k of LABEL_KEYS) o['text' + k.slice(5)] = s[k]; return o; };
+/* Returns the size and a draw(x, baseline, fill) that paints outline and fill */
+function layoutText(c, s, text) {
+  const px = PIXEL_FONT[s.textFont], o = s.textOutline;
+  if (px) {
+    const q = s.pixel, u = Math.max(q, Math.round(s.textSize / px.h / q) * q), set = GLYPHS[s.textFont], step = (px.w + 1) * u + s.textSpacing;
+    const chars = [...text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()];
+    return {
+      w: Math.max(0, chars.length * step - u - s.textSpacing), asc: px.h * u, desc: 0,
+      draw(x, y, fill) {
+        const run = grow => {
+          c.beginPath();
+          chars.forEach((ch, n) => {
+            if (ch === ' ') return;
+            const rows = set[ch] || set['?'];
+            for (let j = 0; j < px.h; j++) for (let i = 0, bits = parseInt(rows[j], px.base); i < px.w; i++)
+              if (bits >> (px.w - 1 - i) & 1) c.rect(snap(x, q) + n * step + i * u - grow, y - (px.h - j) * u - grow, u + 2 * grow, u + 2 * grow);
+          });
+          c.fill();
+        };
+        if (o) { c.fillStyle = s.textOutlineColor; run(o); }
+        c.fillStyle = fill; run(0);
+      },
+    };
+  }
+  const family = s.textFont === 'file' ? `hbUser, ${STACK.system}` : s.textFont === 'name' ? `"${s.textFontName.replace(/["\\]/g, '')}", ${STACK.system}` : STACK[s.textFont];
+  c.font = `${s.textItalic ? 'italic ' : ''}${WEIGHT[s.textWeight]} ${s.textSize}px ${family}`;
+  if ('letterSpacing' in c) c.letterSpacing = s.textSpacing + 'px';
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  const m = c.measureText(text);
+  return {
+    w: Math.max(0, m.width - s.textSpacing), asc: m.fontBoundingBoxAscent, desc: m.fontBoundingBoxDescent,
+    draw(x, y, fill) {
+      if (o) { c.strokeStyle = s.textOutlineColor; c.lineWidth = o * 2; c.lineJoin = 'round'; c.strokeText(text, x, y); }
+      c.fillStyle = fill; c.fillText(text, x, y);
+    },
+  };
+}
+/* Pixel art only looks clean when everything sits on the same grid */
+const snap = (v, q) => Math.round(v / q) * q;
+const measurer = document.createElement('canvas').getContext('2d');
+/* Outer size of the text box, including its own border and padding */
+function textBox(c, s, v) {
+  const t = layoutText(c, s, textOf(s, v)), b = borderOf(s, 'text'), [pt, pr, pb, pl] = four(s, 'textPadding').map(n => n + b);
+  return { t, pt, pl, w: t.w + pl + pr, h: t.asc + t.desc + pt + pb };
+}
+
+/* ============================= Geometry ============================ */
+function values(s) {
+  const max = Math.max(1, s.maxHp), cur = Math.min(max, Math.max(0, s.currentHp));
+  const dmg = s.dmgOn ? Math.min(cur, Math.max(0, s.dmgAmount)) : 0;
+  return { max, cur, dmg, left: cur - dmg, shield: s.shieldOn ? s.shieldAmount : 0 };
+}
+/* Fill level from 0 to 1, rounded up to segments if snapping is on */
+const share = (s, f) => {
+  const n = s.stepsOn ? { whole: s.stepsCount, half: s.stepsCount * 2 }[s.stepsSnap] : 0;
+  return Math.min(1, Math.max(0, n ? Math.ceil(f * n - 1e-6) / n : f));
+};
+const isOn = (s, id) => s[id + 'On'] ?? true;
+const vertical = s => s.dir === 'top' || s.dir === 'bottom';
+function geometry(s) {
+  const bar = { x: 0, y: 0, w: s.width, h: s.height }, b = borderOf(s, 'frame'), pad = four(s, 'framePadding').map(n => n + b);
+  return { bar, area: rectIn(bar, pad), clipRadii: innerRadii(four(s, 'frameRadius'), Math.min(...pad), s.frameCurve), v: values(s) };
+}
+function iconRect(s) {
+  const z = s.iconSize, x = { before: -z, left: 4, center: (s.width - z) / 2, right: s.width - z - 4, after: s.width }[s.iconPlace];
+  // "After" mirrors the offset, so the same number keeps the same distance to the bar
+  return { x: snap(x + (s.iconPlace === 'after' ? -s.iconOffX : s.iconOffX), s.pixel), y: snap((s.height - z) / 2 + s.iconOffY, s.pixel), w: z, h: z };
+}
+function textRect(c, s, v) {
+  const box = textBox(c, s, v), outside = s.textPlace === 'above' || s.textPlace === 'below';
+  const a = rectIn(outside ? { x: 0, y: 0, w: s.width, h: s.height } : geometry(s).area, four(s, 'textMargin'));
+  const x = { left: a.x, center: a.x + (a.w - box.w) / 2, right: a.x + a.w - box.w }[s.textAlign] + s.textOffX;
+  const y = { above: a.y - box.h - 2, top: a.y, middle: a.y + (a.h - box.h) / 2, bottom: a.y + a.h - box.h, below: a.y + a.h + 2 }[s.textPlace] + s.textOffY;
+  return { box, r: { x, y, w: box.w, h: box.h } };
+}
+/* Everything the sprite has to cover, relative to the bar. Does not depend on HP, so all frames match. */
+function bounds(s) {
+  const k = Math.tan(s.slant * Math.PI / 180) * s.height, [t, r, b, l] = four(s, 'frameMargin');
+  let x0 = -l + Math.min(0, k), y0 = -t, x1 = s.width + r + Math.max(0, k), y1 = s.height + b;
+  if (s.iconOn) {
+    const i = iconRect(s), o = s.iconOutline;
+    x0 = Math.min(x0, i.x - o); y0 = Math.min(y0, i.y - o); x1 = Math.max(x1, i.x + i.w + o); y1 = Math.max(y1, i.y + i.h + o);
+  }
+  for (const z of [s, s.labelOn && asText(s)]) {
+    if (!z || !z.textOn || (z.textPlace !== 'above' && z.textPlace !== 'below')) continue;
+    const o = textRect(measurer, z, values(z)).r;
+    y0 = Math.min(y0, o.y - z.textOutline); y1 = Math.max(y1, o.y + o.h + z.textOutline);
+  }
+  const q = s.pixel, down = v => Math.floor(v / q) * q, up = v => Math.ceil(v / q) * q;
+  x0 = down(x0); y0 = down(y0);
+  return { x: x0, y: y0, w: Math.max(q, up(x1 - x0)), h: Math.max(q, up(y1 - y0)) };
+}
+/* The part of a track between two fill levels, on the pixel grid */
+function portion({ x, y, w, h }, f0, f1, dir, q) {
+  const len = vertical({ dir }) ? h : w, to = f => Math.min(Math.round(len), snap(len * f, q)), a = to(f0), b = to(f1);
+  if (dir === 'left') return [{ x: x + a, y, w: b - a, h }];
+  if (dir === 'right') return [{ x: x + w - b, y, w: b - a, h }];
+  if (dir === 'top') return [{ x, y: y + a, w, h: b - a }];
+  if (dir === 'bottom') return [{ x, y: y + h - b, w, h: b - a }];
+  const A = snap(a / 2, q), B = snap(b / 2, q), m = x + Math.round(w / 2);
+  return A ? [{ x: m - B, y, w: B - A, h }, { x: m + A, y, w: B - A, h }] : [{ x: m - B, y, w: B * 2, h }];
+}
+
+/* ============================= Renderer ============================ */
+/* Pure: same state, same pixels. Preview, thumbnails and every export use it. */
+const ORDER = ['bg', 'dmg', 'health', 'shield', 'steps', 'frame', 'label', 'text', 'icon'];
+const UPRIGHT = ['label', 'text', 'icon']; // not slanted with the bar
+const BARS = ['bg', 'dmg', 'health', 'shield'];
+function drawBox(c, s, p, r, whole, v, fx, fill = true) {
+  if (r.w <= 0 || r.h <= 0) return;
+  const b = borderOf(s, p), radii = four(s, p + 'Radius'), curve = s[p + 'Curve'];
+  if (s[p + 'PlateOn']) { c.fillStyle = s[p + 'PlateColor']; c.beginPath(); trace(c, outlineOf(r, radii, curve)); c.fill(); }
+  if (fill) {
+    const pad = four(s, p + 'Padding').map(n => n + b), f = rectIn(r, pad);
+    if (f.w > 0 && f.h > 0) {
+      c.fillStyle = paintOf(c, s, p, f, rectIn(whole, pad), v, fx);
+      c.beginPath(); trace(c, outlineOf(f, innerRadii(radii, Math.min(...pad), curve), curve)); c.fill();
+    }
+  }
+  drawBorder(c, r, b, s[p + 'BorderStyle'], s[p + 'BorderColor'], radii, curve);
+}
+const stepsTrack = (s, g) => rectIn(rectIn(g.area, four(s, 'stepsMargin')), four(s, 'stepsPadding').map(n => n + borderOf(s, 'steps')));
+function dividers(c, s, t) {
+  const n = s.stepsCount, w = s.stepsWidth, up = vertical(s), len = up ? t.h : t.w, across = up ? t.w : t.h;
+  const size = s.stepsStyle === 'tick' ? Math.round(across * .4) : across, k = Math.tan(s.stepsSlant * Math.PI / 180) * size / 2;
+  for (let i = 1; i < n; i++) {
+    const a = Math.round(len * i / n - w / 2), o = across - size;
+    const pts = [[a + k, o], [a + w + k, o], [a + w - k, across], [a - k, across]];
+    trace(c, pts.map(([m, q]) => up ? [t.x + q, t.y + m] : [t.x + m, t.y + q]));
+  }
+}
+function stepShapes(s, t) {
+  const n = s.stepsCount, up = vertical(s), len = (up ? t.h : t.w) / n, g = s.stepsWidth / 2, out = new Path2D();
+  for (let i = 0; i < n; i++) {
+    const r = up ? { x: t.x, y: t.y + i * len + g, w: t.w, h: len - g * 2 } : { x: t.x + i * len + g, y: t.y, w: len - g * 2, h: t.h };
+    if (r.w <= 0 || r.h <= 0) continue;
+    if (s.stepsStyle === 'pill') trace(out, outlineOf(r, four(s, 'stepsRadius'), s.stepsCurve));
+    else out.addPath(iconPath(s.stepsStyle, r));
+  }
+  return out;
+}
+/* Gaps and shapes cut the bars themselves instead of drawing on top */
+const cutsBars = s => s.stepsOn && !['line', 'tick'].includes(s.stepsStyle);
+/* Each painter draws one layer and returns the box its light effects cover */
+/* Cuts a moving wave into the open end of the health */
+function waves(c, r, dir, { wave, waveSize }) {
+  const up = dir === 'top' || dir === 'bottom', across = up ? r.w : r.h, len = up ? r.h : r.w, deep = Math.min(len / 2, (2 + across * .16) * waveSize * 1.6);
+  const edge = end => {
+    const pts = [];
+    for (let q = 0; q <= across; q += .5) pts.push([deep * (.5 + .5 * Math.sin((q / Math.max(14, across * .9) + wave) * 2 * Math.PI)), q]);
+    const all = [[-2, 0], ...pts, [-2, across]], at = d => end ? len - d : d;
+    c.beginPath();
+    trace(c, all.map(([d, q]) => up ? [r.x + q, r.y + at(d)] : [r.x + at(d), r.y + q]));
+    c.fill();
+  };
+  c.save();
+  c.globalCompositeOperation = 'destination-out';
+  if (dir !== 'right' && dir !== 'bottom') edge(true);
+  if (dir === 'right' || dir === 'bottom' || dir === 'center') edge(false);
+  c.restore();
+}
+const PAINT = {
+  label: (c, s, g, fx) => PAINT.text(c, asText(s), g, fx),
+  bg(c, s, g, fx) { const t = rectIn(g.area, four(s, 'bgMargin')); drawBox(c, s, 'bg', t, t, g.v, fx); return t; },
+  dmg(c, s, g, fx) {
+    const t = rectIn(g.area, four(s, 'dmgMargin'));
+    if (g.v.dmg > 0) for (const r of portion(t, 0, share(s, g.v.cur / g.v.max), s.dir, s.pixel)) drawBox(c, s, 'dmg', r, t, g.v, fx);
+    return t;
+  },
+  health(c, s, g, fx) {
+    const t = rectIn(g.area, four(s, 'healthMargin'));
+    const f = share(s, g.v.left / g.v.max), parts = portion(t, 0, f, s.dir, s.pixel);
+    for (const r of parts) drawBox(c, s, 'health', r, t, g.v, fx);
+    if (fx.wave !== undefined && f > 0 && f < 1) for (const r of parts) waves(c, r, s.dir, fx);
+    return t;
+  },
+  shield(c, s, g, fx) {
+    const t = rectIn(g.area, four(s, 'shieldMargin')), size = Math.min(1, g.v.shield / g.v.max);
+    const from = s.shieldPlace === 'over' ? 0 : Math.min(1 - size, g.v.cur / g.v.max);
+    for (const r of portion(t, from, from + size, s.dir, s.pixel)) drawBox(c, s, 'shield', r, t, g.v, fx);
+    return t;
+  },
+  steps(c, s, g, fx) {
+    const r = rectIn(g.area, four(s, 'stepsMargin')), t = stepsTrack(s, g);
+    if (!cutsBars({ ...s, stepsOn: true }) && t.w > 0 && t.h > 0) {
+      c.save(); c.beginPath(); c.rect(t.x, t.y, t.w, t.h); c.clip();
+      c.fillStyle = paintOf(c, s, 'steps', t, t, g.v, fx);
+      c.beginPath(); dividers(c, s, t); c.fill(); c.restore();
+    }
+    drawBorder(c, r, borderOf(s, 'steps'), s.stepsBorderStyle, s.stepsBorderColor, four(s, 'stepsRadius'), s.stepsCurve);
+    return r;
+  },
+  frame(c, s, g, fx) { drawBox(c, s, 'frame', g.bar, g.bar, g.v, fx, false); return g.bar; },
+  text(c, s, g, fx) {
+    const { box, r } = textRect(c, s, g.v);
+    drawBox(c, s, 'text', r, r, g.v, fx, false);
+    const x = r.x + box.pl, y = snap(r.y + box.pt + box.t.asc, s.pixel), tr = { x, y: y - box.t.asc, w: box.t.w, h: box.t.asc + box.t.desc };
+    box.t.draw(x, y, paintOf(c, s, 'text', tr, tr, g.v, fx));
+    return r;
+  },
+  icon(c, s, g, fx) {
+    const r = rectIn(iconRect(s), four(s, 'iconMargin'));
+    drawBox(c, s, 'icon', r, r, g.v, fx, false);
+    const i = rectIn(r, four(s, 'iconPadding').map(n => n + borderOf(s, 'icon')));
+    if (i.w <= 0 || i.h <= 0) return r;
+    if (s.iconType === 'image') {
+      if (userImage) {
+        const k = Math.min(i.w / userImage.width, i.h / userImage.height), w = userImage.width * k, h = userImage.height * k;
+        c.imageSmoothingEnabled = k < 1; // keep enlarged pixel art sharp
+        c.drawImage(userImage, i.x + (i.w - w) / 2, i.y + (i.h - h) / 2, w, h);
+      }
+      return r;
+    }
+    const path = iconPath(s.iconType, i);
+    if (s.iconOutline) { c.strokeStyle = s.iconOutlineColor; c.lineWidth = s.iconOutline * 2; c.lineJoin = s.iconType === 'pxheart' ? 'miter' : 'round'; c.stroke(path); }
+    c.fillStyle = paintOf(c, s, 'icon', i, i, g.v, fx);
+    c.fill(path, 'evenodd');
+    return r;
+  },
+};
+const scratch = document.createElement('canvas');
+function renderLayers(ctx, s, { only, fx = {} } = {}) {
+  const g = geometry(s), T = ctx.getTransform(), k = T.a, tan = Math.tan(s.slant * Math.PI / 180);
+  for (const id of ORDER) {
+    if (only ? only !== id : !isOn(s, id)) continue;
+    scratch.width = ctx.canvas.width; scratch.height = ctx.canvas.height; // also clears it
+    const c = scratch.getContext('2d');
+    c.setTransform(T);
+    if (tan && !UPRIGHT.includes(id)) c.transform(1, 0, -tan, 1, tan * s.height, 0);
+    c.save();
+    if (s.clip !== 'none' && (BARS.includes(id) || id === 'steps')) {
+      c.beginPath(); trace(c, outlineOf(g.area, g.clipRadii, s.frameCurve)); c.clip();
+      if (s.clip === 'bg' && id !== 'bg') { c.beginPath(); trace(c, outlineOf(rectIn(g.area, four(s, 'bgMargin')), four(s, 'bgRadius'), s.bgCurve)); c.clip(); }
+    }
+    const r = PAINT[id](c, s, g, fx);
+    c.restore();
+    if (BARS.includes(id) && cutsBars(s)) {
+      const t = stepsTrack(s, g);
+      c.fillStyle = '#000';
+      if (s.stepsStyle === 'gap') { c.globalCompositeOperation = 'destination-out'; c.beginPath(); dividers(c, s, t); c.fill(); }
+      else { c.globalCompositeOperation = 'destination-in'; c.fill(stepShapes(s, t)); }
+    }
+    light(c, s, id, r, fx);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = s[id + 'Opacity'] / 100 * (id === 'health' ? 1 - (fx.fade || 0) : 1);
+    const sx = s[id + 'ShadowX'], sy = s[id + 'ShadowY'], blur = s[id + 'ShadowBlur'];
+    if (sx || sy || blur) { ctx.shadowColor = s[id + 'ShadowColor']; ctx.shadowOffsetX = sx * k; ctx.shadowOffsetY = sy * k; ctx.shadowBlur = blur * k; }
+    if (fx.glow && id === 'bg') { ctx.shadowColor = glowColor(s, g.v); ctx.shadowOffsetX = ctx.shadowOffsetY = 0; ctx.shadowBlur = fx.glow * k; ctx.drawImage(scratch, 0, 0); }
+    ctx.drawImage(scratch, 0, 0);
+    ctx.restore();
+  }
+}
+const glowColor = (s, v) => s.healthFill === 'solid' ? s.healthColor : s.healthFill === 'hp' ? paintOf(null, s, 'health', s, s, v, {}) : s.healthGrad1;
+/* Shine, shade and animated light, only on pixels the layer already has */
+function light(c, s, id, r, fx) {
+  c.globalCompositeOperation = 'source-atop';
+  const shine = s[id + 'Shine'] / 100, shade = s[id + 'Shade'] / 100, mid = r.y + Math.round(r.h * .45);
+  const fill = (style, y, h) => { c.fillStyle = style; c.fillRect(r.x - 500, y, r.w + 1000, h); };
+  const ramp = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  if (shine) fill(ramp(r.y, mid, `rgba(255,255,255,${.75 * shine})`, `rgba(255,255,255,${.2 * shine})`), r.y, mid - r.y);
+  if (shade) fill(ramp(mid, r.y + r.h, 'rgba(0,0,0,0)', `rgba(0,0,0,${.75 * shade})`), mid, r.y + r.h - mid);
+  if (id !== 'health') return;
+  if (fx.alarm) fill(`rgba(255,30,30,${fx.alarm})`, r.y, r.h);
+  if (fx.flash) fill(`rgba(255,255,255,${fx.flash})`, r.y, r.h);
+  if (fx.sweep !== undefined) {
+    const w = Math.max(12, r.w * .18), x = r.x - w * 2 + (r.w + w * 4) * fx.sweep, g = c.createLinearGradient(x - w, 0, x + w, w * .6);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, `rgba(255,255,255,${fx.sweepPower})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    fill(g, r.y, r.h);
+  }
+}
+function renderSimple(ctx, s) {
+  const w = s.sWidth, h = s.sHeight, n = s.sSteps, r = s.sRadius, iw = w - 2, ih = Math.max(0, h - 2);
+  ctx.fillStyle = s.sBg;
+  ctx.beginPath(); ctx.roundRect(0, 0, w, h, r); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(1, 1, iw, ih, Math.max(0, Math.min(r, w / 2, h / 2) - 1)); ctx.clip();
+  const gap = iw / n < 4 ? 1 : 2, cell = Math.max(0, (iw - gap * (n - 1)) / n); // thin lines keep narrow steps visible
+  for (let i = 0; i < n; i++) {
+    const a = 1 + Math.round(i * (cell + gap)), b = 1 + Math.round(i * (cell + gap) + cell);
+    if (i < Math.min(n, s.sProgress)) { ctx.fillStyle = s.sColor; ctx.fillRect(a, 1, b - a, ih); }
+    if (i < n - 1) { ctx.fillStyle = '#1a1a1a'; ctx.fillRect(b, 1, gap, ih); }
+  }
+  ctx.restore();
+}
+const PALETTES = {
+  gameboy: '0f380f 306230 8bac0f 9bbc0f', mono: '000000 ffffff',
+  cga: '000000 555555 aaaaaa ffffff 0000aa 5555ff 00aa00 55ff55 00aaaa 55ffff aa0000 ff5555 aa00aa ff55ff aa5500 ffff55',
+  pico: '000000 1d2b53 7e2553 008751 ab5236 5f574f c2c3c7 fff1e8 ff004d ffa300 ffec27 00e436 29adff 83769c ff77a8 ffccaa',
+  sweetie: '1a1c2c 5d275d b13e53 ef7d57 ffcd75 a7f070 38b764 257179 29366f 3b5dc9 41a6f6 73eff7 f4f4f4 94b0c2 566c86 333c57',
+};
+/* Hue, saturation and brightness as one 3 x 3 colour matrix */
+function colorMatrix({ hue, sat, bright }) {
+  const a = hue * Math.PI / 180, C = Math.cos(a), S = Math.sin(a), q = sat / 100, b = bright / 100, L = [.213, .715, .072];
+  const turn = [[.213 + C * .787 - S * .213, .715 - C * .715 - S * .715, .072 - C * .072 + S * .928], [.213 - C * .213 + S * .143, .715 + C * .285 + S * .14, .072 - C * .072 - S * .283], [.213 - C * .213 - S * .787, .715 - C * .715 + S * .715, .072 + C * .928 + S * .072]];
+  const grey = [0, 1, 2].map(i => [0, 1, 2].map(j => b * (L[j] * (1 - q) + (i === j ? q : 0))));
+  return grey.map(row => [0, 1, 2].map(j => row[0] * turn[0][j] + row[1] * turn[1][j] + row[2] * turn[2][j])).flat();
+}
+const tinted = s => s.hue !== 0 || s.sat !== 100 || s.bright !== 100;
+/* Shift colours, snap them to a palette and, for pixel art, remove half-transparent pixels */
+function reduceColors(ctx, w, h, s) {
+  const { palette } = s, hardAlpha = s.pixel > 1, m = tinted(s) && colorMatrix(s);
+  const img = ctx.getImageData(0, 0, w, h), d = img.data, pal = PALETTES[palette]?.split(' ').map(c => rgb('#' + c)), seen = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (hardAlpha) d[i + 3] = d[i + 3] < 128 ? 0 : 255;
+    if (m && d[i + 3]) { const R = d[i], G = d[i + 1], B = d[i + 2]; d[i] = m[0] * R + m[1] * G + m[2] * B; d[i + 1] = m[3] * R + m[4] * G + m[5] * B; d[i + 2] = m[6] * R + m[7] * G + m[8] * B; }
+    if (!pal || !d[i + 3]) continue;
+    const key = d[i] << 16 | d[i + 1] << 8 | d[i + 2];
+    let best = seen.get(key);
+    if (!best) {
+      let min = Infinity;
+      for (const p of pal) { const q = (p[0] - d[i]) ** 2 * .3 + (p[1] - d[i + 1]) ** 2 * .59 + (p[2] - d[i + 2]) ** 2 * .11; if (q < min) { min = q; best = p; } }
+      seen.set(key, best);
+    }
+    [d[i], d[i + 1], d[i + 2]] = best;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+/* A finished sprite. scale enlarges it; smooth redraws it instead of enlarging pixels. */
+function renderSprite(canvas, s, { mode = ui.mode, only, fx = {}, scale = 1, smooth = false, pad = 0 } = {}) {
+  const simple = mode === 'simple', b = simple ? { x: 0, y: 0, w: s.sWidth, h: s.sHeight } : bounds(s);
+  const px = simple ? 1 : s.pixel, W = b.w + pad * 2, H = b.h + pad * 2, k = smooth && px === 1 ? scale : 1 / px;
+  const direct = k === scale, out = direct ? canvas : document.createElement('canvas'), recolor = !simple && (px > 1 || s.palette !== 'none' || tinted(s));
+  const sx = fx.sx || 1, sy = fx.sy || 1, side = (from, move, size, z) => k * ((pad - from + (move || 0) - size / 2) * z + size / 2); // pop scales around the centre
+  out.width = Math.ceil(W * k); out.height = Math.ceil(H * k);
+  const ctx = out.getContext('2d', { willReadFrequently: recolor });
+  ctx.setTransform(k * sx, 0, 0, k * sy, side(b.x, fx.dx, W, sx), side(b.y, fx.dy, H, sy));
+  if (simple) renderSimple(ctx, s); else renderLayers(ctx, s, { only, fx });
+  if (recolor) reduceColors(ctx, out.width, out.height, s);
+  if (fx.alpha !== undefined && fx.alpha < 1) { // fade the finished picture, not each layer
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-in'; ctx.fillStyle = `rgba(0,0,0,${fx.alpha})`; ctx.fillRect(0, 0, out.width, out.height);
+  }
+  if (!direct) {
+    canvas.width = W * scale; canvas.height = H * scale;
+    const c = canvas.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(out, 0, 0, out.width * px * scale, out.height * px * scale);
+  }
+  return canvas;
+}
+
+/* ============================= Animation =========================== */
+const EASE = {
+  linear: t => t, out: t => 1 - (1 - t) ** 3, inout: t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2,
+  bounce: t => { const n = 7.5625, d = 2.75; return t < 1 / d ? n * t * t : t < 2 / d ? n * (t -= 1.5 / d) * t + .75 : t < 2.5 / d ? n * (t -= 2.25 / d) * t + .9375 : n * (t -= 2.625 / d) * t + .984375; },
+};
+/* Endless motions: frame n would look like frame 0 again */
+const CYCLE = Object.keys(OPT.animAlso).slice(1);
+const SIMPLE_MOTIONS = ['drain', 'refill', 'appear', 'vanish', 'pop', 'shake'];
+const animTypeOf = s => ui.mode === 'simple' && !SIMPLE_MOTIONS.includes(s.animType) ? 'drain' : s.animType;
+const alsoOf = s => ui.mode === 'simple' || s.animAlso === animTypeOf(s) ? 'none' : s.animAlso;
+const withHp = (s, f) => ({ ...s, currentHp: s.maxHp * f, sProgress: Math.round(s.sSteps * f) });
+const lossOf = s => Math.min(s.maxHp, s.dmgAmount || s.maxHp * .15);
+function cycleAt(type, s, t) {
+  const a = s.animStrength / 100, wave = .5 - .5 * Math.cos(t * 2 * Math.PI);
+  switch (type) {
+    case 'pulse': return { fade: wave * a };
+    case 'flash': return { flash: wave * a };
+    case 'alarm': return { alarm: (t * 2 % 1 < .5 ? 1 : 0) * a };
+    case 'glow': return { glow: wave * a * 24 };
+    case 'sweep': return { sweep: t, sweepPower: a };
+    case 'scroll': return { phase: t };
+    case 'liquid': return { wave: t, waveSize: a };
+    case 'pop': { const p = Math.sin(Math.min(1, t * 2) * Math.PI) * a; return { sx: 1 + p * .05, sy: 1 + p * .3 }; }
+    case 'shake': { const q = Math.max(1, a * 10) * (1 - t); return { dx: Math.round(Math.sin(t * 34) * q), dy: Math.round(Math.cos(t * 27) * q * .5) }; }
+    default: return {};
+  }
+}
+/* Extra space on every side, so that moving bars are not cut off */
+function padOf(s) {
+  const a = s.animStrength / 100, [w, h] = ui.mode === 'simple' ? [s.sWidth, s.sHeight] : [bounds(s).w, bounds(s).h];
+  const need = { shake: Math.max(1, a * 10), glow: a * 24, pop: Math.max(w * .025, h * .15) * a }, pad = Math.ceil(Math.max(need[animTypeOf(s)] || 0, need[alsoOf(s)] || 0));
+  return Math.ceil(pad / s.pixel) * s.pixel;
+}
+/* One blow: the health drops at once, the damage colour waits a moment and then follows */
+function blow(s, from, to, t, ease = EASE[s.animEase]) {
+  if (t <= 0) return { s: { ...s, dmgOn: false, currentHp: from }, fx: {} };
+  const trail = (from - to) * (1 - ease(Math.min(1, Math.max(0, (t - .35) / .6))));
+  return { s: { ...s, dmgOn: trail > 0, currentHp: to + trail, dmgAmount: trail }, fx: { flash: Math.max(0, 1 - t / .3) * s.animStrength / 100 } };
+}
+const mend = (s, from, to, t, ease = EASE[s.animEase]) => ({ s: { ...s, dmgOn: false, currentHp: from + (to - from) * ease(t) }, fx: { flash: Math.sin(Math.PI * t) * s.animStrength / 200 } });
+/* State and effects at time t (0 to 1). turn is the clock of endless motions. */
+function frameAt(s, t, turn = t) {
+  const type = animTypeOf(s), ease = EASE[s.animEase], calm = { ...s, dmgOn: false }, v = values(calm), low = s.animLow / 100, high = s.animHigh / 100, after = Math.max(0, v.cur - lossOf(s));
+  const f = {
+    drain: () => ({ s: withHp(calm, high + (low - high) * ease(t)), fx: {} }),
+    refill: () => ({ s: withHp(calm, low + (high - low) * ease(t)), fx: {} }),
+    hit: () => blow(s, v.cur, after, t),
+    heal: () => mend(s, after, v.cur, t),
+    fight: () => {
+      const m = v.max, at = (a, b) => (t - a) / (b - a);
+      return t < .3 ? blow(s, m, m * .65, at(0, .3)) : t < .6 ? blow(s, m * .65, m * .2, at(.3, .6)) : t < .68 ? { s: { ...calm, currentHp: m * .2 }, fx: {} } : mend(s, m * .2, m, Math.min(1, at(.68, .95)), EASE.inout);
+    },
+    appear: () => ({ s, fx: { alpha: Math.min(1, t * 1.6), sy: .3 + .7 * ease(t) } }),
+    vanish: () => ({ s, fx: { alpha: Math.min(1, (1 - t) * 1.6), sy: 1 - .7 * ease(t) } }),
+  }[type]?.() || { s, fx: cycleAt(type, s, turn) };
+  return alsoOf(s) === 'none' ? f : { s: f.s, fx: { ...cycleAt(alsoOf(s), s, turn), ...f.fx } };
+}
+const usesPattern = s => [animTypeOf(s), alsoOf(s)].includes('scroll');
+const hasPattern = s => ORDER.some(p => p !== 'frame' && isOn(s, p) && ['stripes', 'checker', 'dots'].includes(s[p + 'Fill']));
+function animFrames(s) {
+  const n = s.animFrames, all = n + s.animHold, cyclic = CYCLE.includes(animTypeOf(s)), rest = Array.from({ length: s.animHold }, (_, i) => n + i);
+  const frame = i => frameAt(s, Math.min(1, i / (n - 1)), cyclic ? (i < n ? i / n : 0) : i / all);
+  const list = Array.from({ length: n }, (_, i) => frame(i));
+  if (s.animRepeat === 'pingpong') return [...list, ...rest.map(frame), ...list.slice(1, -1).reverse()];
+  return [...list, ...rest.map(frame)];
+}
+const hpFrames = s => Array.from({ length: s.sheetFrames }, (_, i) => ({ s: withHp({ ...s, dmgOn: false }, i / (s.sheetFrames - 1)), fx: {} }));
+
+/* ============================ File formats ========================= */
+const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
+const u16 = n => [n >>> 8 & 255, n & 255];
+const le16 = n => [n & 255, n >>> 8 & 255];
+const le32 = n => [n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24 & 255];
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
+function crc32(...parts) { let c = ~0; for (const p of parts) for (const b of p) c = CRC[(c ^ b) & 255] ^ c >>> 8; return ~c >>> 0; }
+const ascii = t => [...t].map(c => c.charCodeAt(0));
+const pause = () => new Promise(r => setTimeout(r));
+
+/* Uncompressed ZIP; PNG files are compressed already */
+function zip(files) {
+  const out = [], dir = [], utf = new TextEncoder();
+  let at = 0;
+  for (const { name, data } of files) {
+    const n = utf.encode(name), crc = le32(crc32(data)), len = le32(data.length);
+    const head = [20, 0, 0, 8, 0, 0, 0, 0, 0x21, 0x5c, ...crc, ...len, ...len, ...le16(n.length), 0, 0];
+    out.push(Uint8Array.from([0x50, 0x4b, 3, 4, ...head]), n, data);
+    dir.push(Uint8Array.from([0x50, 0x4b, 1, 2, 20, 0, ...head, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...le32(at)]), n);
+    at += 30 + n.length + data.length;
+  }
+  const size = dir.reduce((s, d) => s + d.length, 0), count = le16(files.length);
+  return new Blob([...out, ...dir, Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...count, ...count, ...le32(size), ...le32(at), 0, 0])], { type: 'application/zip' });
+}
+
+/* GIF with one shared palette. Index 0 is transparent. */
+function gifColors(frames, matte) {
+  const m = rgb(matte), count = new Map();
+  const solid = frames.map(({ data: d }) => {
+    const px = new Int32Array(d.length / 4);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+      const a = d[i + 3] / 255;
+      if (a < .06) { px[j] = -1; continue; }
+      const c = [0, 1, 2].reduce((v, n) => v << 8 | Math.round(d[i + n] * a + m[n] * (1 - a)), 0);
+      px[j] = c; count.set(c, (count.get(c) || 0) + 1);
+    }
+    return px;
+  });
+  let palette = [...count.keys()], lookup = new Map(palette.map((c, i) => [c, i + 1]));
+  if (palette.length > 255) {
+    // median cut: keep splitting the box with the widest channel and the most pixels
+    const all = [...count].map(([c, n]) => [c >> 16, c >> 8 & 255, c & 255, n, c]);
+    const box = list => {
+      const span = [0, 1, 2].map(k => { let lo = 255, hi = 0; for (const e of list) { if (e[k] < lo) lo = e[k]; if (e[k] > hi) hi = e[k]; } return hi - lo; });
+      const axis = span.indexOf(Math.max(...span));
+      return { list, axis, score: span[axis] * Math.log2(1 + list.reduce((s, e) => s + e[3], 0)), splits: list.length > 1 };
+    };
+    const boxes = [box(all)];
+    while (boxes.length < 255) {
+      let best = -1;
+      boxes.forEach((b, i) => { if (b.splits && (best < 0 || b.score > boxes[best].score)) best = i; });
+      if (best < 0) break;
+      const { list, axis } = boxes[best], total = list.reduce((s, e) => s + e[3], 0);
+      list.sort((a, b) => a[axis] - b[axis]);
+      let cut = 0, sum = 0;
+      while (cut < list.length - 1 && (sum += list[cut][3]) < total / 2) cut++;
+      cut = Math.max(1, cut);
+      boxes.splice(best, 1, box(list.slice(0, cut)), box(list.slice(cut)));
+    }
+    lookup = new Map();
+    palette = boxes.map(({ list }, i) => {
+      const n = list.reduce((s, e) => s + e[3], 0);
+      for (const e of list) lookup.set(e[4], i + 1);
+      return [0, 1, 2].reduce((v, k) => v << 8 | Math.round(list.reduce((s, e) => s + e[k] * e[3], 0) / n), 0);
+    });
+  }
+  return { palette, indexed: solid.map(px => Uint8Array.from(px, c => c < 0 ? 0 : lookup.get(c))) };
+}
+function lzw(min, px) {
+  const out = [], clear = 1 << min, end = clear + 1;
+  let dict = new Map(), size = min + 1, next = end + 1, buf = 0, bits = 0, cur = px[0], block = [];
+  const flush = () => { if (block.length) { out.push(block.length); for (const b of block) out.push(b); block = []; } };
+  const emit = code => { buf |= code << bits; bits += size; while (bits >= 8) { block.push(buf & 255); buf >>>= 8; bits -= 8; if (block.length === 255) flush(); } };
+  emit(clear);
+  for (let i = 1; i < px.length; i++) {
+    const key = cur << 8 | px[i], hit = dict.get(key);
+    if (hit !== undefined) { cur = hit; continue; }
+    emit(cur);
+    if (next === 4096) { emit(clear); dict = new Map(); size = min + 1; next = end + 1; }
+    else { if (next >= 1 << size) size++; dict.set(key, next++); }
+    cur = px[i];
+  }
+  emit(cur); emit(end);
+  if (bits) block.push(buf & 255);
+  flush();
+  return Uint8Array.from([min].concat(out, 0));
+}
+async function encodeGif(canvases, { fps, loop, matte }) {
+  const [{ width: w, height: h }] = canvases, frames = canvases.map(c => c.getContext('2d').getImageData(0, 0, w, h));
+  const { palette, indexed } = gifColors(frames, matte), bits = Math.max(2, Math.ceil(Math.log2(palette.length + 1)));
+  const colors = [0, 0, 0, ...palette.flatMap(c => [c >> 16, c >> 8 & 255, c & 255])];
+  while (colors.length < 3 << bits) colors.push(0);
+  const parts = [Uint8Array.from([...ascii('GIF89a'), ...le16(w), ...le16(h), 0xf0 | bits - 1, 0, 0, ...colors])];
+  if (loop) parts.push(Uint8Array.from([0x21, 0xff, 11, ...ascii('NETSCAPE2.0'), 3, 1, 0, 0, 0]));
+  const delay = le16(Math.max(2, Math.round(100 / fps)));
+  for (const px of indexed) {
+    parts.push(Uint8Array.from([0x21, 0xf9, 4, 0b1001, ...delay, 0, 0, 0x2c, 0, 0, 0, 0, ...le16(w), ...le16(h), 0]), lzw(bits, px));
+    await pause();
+  }
+  parts.push(Uint8Array.from([0x3b]));
+  return new Blob(parts, { type: 'image/gif' });
+}
+
+const toBlob = (canvas, type = 'image/png') => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(new Error('The image is too large for this browser. Use a smaller size or scale.')), type, .95));
+const bytesOf = async canvas => new Uint8Array(await (await toBlob(canvas)).arrayBuffer());
+/* Animated PNG: the browser encodes each frame, the pieces are joined here */
+async function encodeApng(canvases, { fps, loop }) {
+  const chunk = (type, ...data) => { const t = ascii(type), n = data.reduce((s, d) => s + d.length, 0); return [Uint8Array.from(u32(n)), Uint8Array.from(t), ...data.map(d => d instanceof Uint8Array ? d : Uint8Array.from(d)), Uint8Array.from(u32(crc32(t, ...data)))]; };
+  const out = [Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])];
+  let seq = 0;
+  for (const [i, c] of canvases.entries()) {
+    const png = await bytesOf(c), view = new DataView(png.buffer), data = [];
+    for (let p = 8; p < png.length;) {
+      const len = view.getUint32(p), type = String.fromCharCode(...png.subarray(p + 4, p + 8)), body = png.subarray(p + 8, p + 8 + len);
+      if (type === 'IHDR' && !i) out.push(...chunk('IHDR', body), ...chunk('acTL', [...u32(canvases.length), ...u32(loop ? 0 : 1)]));
+      if (type === 'IDAT') data.push(body);
+      p += 12 + len;
+    }
+    out.push(...chunk('fcTL', [...u32(seq++), ...u32(c.width), ...u32(c.height), ...u32(0), ...u32(0), ...u16(1), ...u16(fps), 1, 0]));
+    for (const d of data) out.push(...(i ? chunk('fdAT', u32(seq++), d) : chunk('IDAT', d)));
+  }
+  out.push(...chunk('IEND'));
+  return new Blob(out, { type: 'image/png' });
+}
+
+/* ============================ Export pieces ======================== */
+const MAX_SIDE = 16384, MAX_PIXELS = 60e6;
+const fileName = () => state.name.trim().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'health-bar';
+const spriteOptions = () => ({ scale: state.expScale, smooth: state.expMethod === 'smooth' });
+const spriteSize = (s, scale = 1) => {
+  const b = ui.mode === 'simple' ? { w: s.sWidth, h: s.sHeight } : bounds(s);
+  return [b.w * scale, b.h * scale];
+};
+function checkSize(w, h, count = 1) {
+  if (w > MAX_SIDE || h > MAX_SIDE) throw new Error(`${w} × ${h} px is too large. The longest side can be ${MAX_SIDE} px.`);
+  if (w * h * count > MAX_PIXELS) throw new Error('This export is too large. Use a smaller size, scale or fewer frames.');
+}
+function drawFrames(frames, scale = 1, smooth = false) {
+  const pad = frames.pad || 0, [w, h] = spriteSize(state, scale);
+  checkSize(w, h, frames.length);
+  return frames.map(f => renderSprite(document.createElement('canvas'), f.s, { fx: f.fx, scale, smooth, pad }));
+}
+const motionFrames = () => Object.assign(animFrames(state), { pad: padOf(state) });
+/* All frames in a grid, plus their positions */
+function makeSheet(scale = 1, smooth = false) {
+  const list = state.sheetFrom === 'anim' ? motionFrames() : hpFrames(state), cols = Math.min(state.sheetCols, list.length), rows = Math.ceil(list.length / cols);
+  const [fw, fh] = spriteSize(state, scale), pad = (list.pad || 0) * 2 * scale, gap = state.sheetGap * scale, w = fw + pad, h = fh + pad;
+  checkSize(cols * (w + gap) - gap, rows * (h + gap) - gap);
+  const cells = drawFrames(list, scale, smooth), sheet = document.createElement('canvas');
+  sheet.width = cols * (w + gap) - gap; sheet.height = rows * (h + gap) - gap;
+  const c = sheet.getContext('2d'), at = cells.map((cell, i) => {
+    const x = i % cols * (w + gap), y = Math.floor(i / cols) * (h + gap);
+    c.drawImage(cell, x, y);
+    return { x, y, w, h };
+  });
+  return { sheet, at, cols, rows };
+}
+/* Frame list in the hash format that Phaser, PixiJS and many importers read */
+function sheetData({ sheet, at }) {
+  const name = fileName(), frames = {};
+  at.forEach((frame, i) => {
+    frames[`${name}-${String(i).padStart(3, '0')}`] = { frame, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: frame.w, h: frame.h }, sourceSize: { w: frame.w, h: frame.h }, duration: Math.round(1000 / state.animFps) };
+  });
+  return { frames, meta: { app: 'Health Bar Generator', image: `${name}-sheet.png`, format: 'RGBA8888', size: { w: sheet.width, h: sheet.height }, scale: String(state.expScale) } };
+}
+const LAYER_FILE = { bg: 'background', dmg: 'damage', health: 'health', shield: 'shield', steps: 'segments', frame: 'frame', label: 'label', text: 'text', icon: 'icon' };
+function layerSprite(id) {
+  const s = { ...state };
+  if (state.layerFill === 'full') {
+    s.currentHp = s.maxHp;
+    if (id === 'dmg') s.dmgAmount = s.maxHp;
+    if (id === 'shield') { s.shieldAmount = s.maxHp; s.shieldPlace = 'over'; }
+  }
+  s[id + 'On'] = true;
+  if (id === 'health' && state.layerFill === 'full') s.dmgOn = false;
+  if (id === 'steps') s.stepsOn = true; else if (!state.stepsOn) s.stepsOn = false;
+  const canvas = renderSprite(document.createElement('canvas'), s, { only: id, ...spriteOptions() });
+  const full = { canvas, x: 0, y: 0, w: canvas.width, h: canvas.height };
+  if (state.layerCanvas === 'same') return full;
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  let x0 = canvas.width, y0 = canvas.height, x1 = -1, y1 = -1;
+  for (let y = 0, i = 3; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++, i += 4) if (data[i]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = y; }
+  if (x1 < 0) return full;
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(canvas, -x0, -y0);
+  return { canvas: out, x: x0, y: y0, w: out.width, h: out.height };
+}
+async function layersZip() {
+  const name = fileName(), files = [], [w, h] = spriteSize(state, state.expScale), layers = [];
+  checkSize(w, h);
+  for (const id of ORDER.filter(id => isOn(state, id))) {
+    const { canvas, ...box } = layerSprite(id), file = `${name}-${LAYER_FILE[id]}.png`;
+    files.push({ name: file, data: await bytesOf(canvas) });
+    layers.push({ file, ...box });
+  }
+  const info = { size: { w, h }, fillFrom: state.dir, order: 'back to front', layers };
+  files.push({ name: `${name}-layout.json`, data: new TextEncoder().encode(JSON.stringify(info, null, 2)) });
+  return zip(files);
+}
+/* Image in the chosen format, with the chosen background */
+function imageCanvas(scale = state.expScale, smooth = state.expMethod === 'smooth') {
+  checkSize(...spriteSize(state, scale));
+  const sprite = renderSprite(document.createElement('canvas'), state, { scale, smooth });
+  if (!state.expBgOn && state.expFormat !== 'jpeg') return sprite;
+  const out = document.createElement('canvas'), c = out.getContext('2d');
+  out.width = sprite.width; out.height = sprite.height;
+  c.fillStyle = state.expBg; c.fillRect(0, 0, out.width, out.height); c.drawImage(sprite, 0, 0);
+  return out;
+}
+function engineCode() {
+  const n = fileName(), dir = state.dir, flat = !vertical(state), v = values(state);
+  if (state.engine === 'godot') return `# Export > Layers > Same size, Full bars.
+# Add a TextureProgressBar node and attach this script.
+extends TextureProgressBar
+
+func _ready() -> void:
+\ttexture_under = load("res://ui/${n}-background.png")
+\ttexture_progress = load("res://ui/${n}-health.png")
+\ttexture_over = load("res://ui/${n}-frame.png")
+\tfill_mode = ${{ left: 'FILL_LEFT_TO_RIGHT', right: 'FILL_RIGHT_TO_LEFT', top: 'FILL_TOP_TO_BOTTOM', bottom: 'FILL_BOTTOM_TO_TOP', center: 'FILL_CENTER_LEFT_AND_RIGHT' }[dir]}
+\tmax_value = ${v.max}
+\tvalue = ${v.cur}
+
+func set_health(amount: float) -> void:
+\tcreate_tween().tween_property(self, "value", amount, 0.25)
+`;
+  if (state.engine === 'unity') return `// Export > Layers > Same size, Full bars.
+// Stack UI Images: background, health, frame. Put this on the health Image.
+using UnityEngine;
+using UnityEngine.UI;
+
+[RequireComponent(typeof(Image))]
+public class HealthBar : MonoBehaviour
+{
+    [SerializeField] float maxHealth = ${v.max}f;
+    Image fill;
+
+    void Awake()
+    {
+        fill = GetComponent<Image>();
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = Image.FillMethod.${flat ? 'Horizontal' : 'Vertical'};
+        fill.fillOrigin = (int)Image.Origin${flat ? 'Horizontal' : 'Vertical'}.${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', center: 'Left' }[dir]};
+    }
+
+    public void SetHealth(float health)
+    {
+        fill.fillAmount = Mathf.Clamp01(health / maxHealth);
+    }
+}
+`;
+  if (state.engine === 'phaser') return `// Export > Sheet > HP steps: save the sheet and the JSON.
+// Frame 0 is empty, the last frame is full.
+const FRAMES = ${state.sheetFrames};
+
+function preload() {
+  this.load.atlas('health', '${n}-sheet.png', '${n}-sheet.json');
+}
+
+function create() {
+  this.bar = this.add.image(220, 40, 'health');
+  setHealth(this.bar, ${v.cur}, ${v.max});
+}
+
+function setHealth(bar, hp, max) {
+  const i = Math.round(Phaser.Math.Clamp(hp / max, 0, 1) * (FRAMES - 1));
+  bar.setFrame('${n}-' + String(i).padStart(3, '0'));
+}
+`;
+  const [w, h] = spriteSize(state, state.expScale), clip = { left: 'inset(0 calc(100% - var(--hp)) 0 0)', right: 'inset(0 0 0 calc(100% - var(--hp)))', top: 'inset(0 0 calc(100% - var(--hp)) 0)', bottom: 'inset(calc(100% - var(--hp)) 0 0 0)', center: 'inset(0 calc((100% - var(--hp)) / 2))' }[dir];
+  return `<!-- Export > Layers > Same size, Full bars. -->
+<div class="health-bar" style="--hp: ${Math.round(v.left / v.max * 100)}%">
+  <img src="${n}-background.png" alt="">
+  <img src="${n}-health.png" alt="" class="fill">
+  <img src="${n}-frame.png" alt="">
+</div>
+
+<style>
+.health-bar { position: relative; width: ${w}px; height: ${h}px; }
+.health-bar img { position: absolute; inset: 0; }
+.health-bar .fill { clip-path: ${clip}; transition: clip-path .25s; }
+</style>
+`;
+}
+
+/* ============================== Templates ========================== */
+const box4 = (key, n) => each(key, n);
+const TEMPLATES = [
+  ['Classic', {}],
+  ['Hearts', { width: 210, height: 38, textOn: false, stepsOn: true, stepsStyle: 'heart', stepsCount: 5, stepsWidth: 4, stepsSnap: 'half', healthFill: 'gradient', healthAngle: 180, healthGrad1: '#ff6b6b', healthGrad2: '#d6293a', bgColor: '#43303a', ...box4('bgRadius', 0), ...box4('healthRadius', 0) }],
+  ['Pixel hearts', { width: 185, height: 27, textOn: false, stepsOn: true, stepsStyle: 'pxheart', stepsCount: 5, stepsWidth: 4, stepsSnap: 'half', healthColor: '#e5484d', bgColor: '#3a3f4a', ...box4('bgRadius', 0), ...box4('healthRadius', 0) }],
+  ['Fighter', { width: 420, height: 32, slant: 32, dir: 'right', textOn: false, dmgOn: true, dmgColor: '#d92b2b', healthFill: 'gradient', healthSpan: 'bar', healthGrad1: '#ffe14d', healthGrad2: '#ff8a1f', healthShine: 45, bgColor: '#231c2e', frameBorderWidth: 3, frameBorderColor: '#f4f1ea', ...box4('framePadding', 2), ...box4('bgRadius', 0), ...box4('healthRadius', 0), ...box4('dmgRadius', 0) }],
+  ['Boss', { width: 560, height: 24, frameBorderWidth: 4, frameBorderStyle: 'raised', frameBorderColor: '#a8843a', bgColor: '#1c1114', healthFill: 'gradient', healthAngle: 180, healthGrad1: '#c22b2b', healthGrad2: '#5e0f14', healthShine: 25, ...box4('bgRadius', 0), ...box4('healthRadius', 0), textContent: 'The Hollow King', textPlace: 'above', textFont: 'georgia', textSize: 20, textColor: '#f0dca8', textOutline: 2, textOutlineColor: '#1c1114' }],
+  ['Sci-fi', { width: 380, height: 34, frameCurve: 'cut', ...box4('frameRadius', 14), frameBorderWidth: 2, frameBorderColor: '#39d6e8', frameShadowBlur: 10, frameShadowColor: '#39d6e8', ...box4('frameMargin', 12), ...box4('framePadding', 4), bgColor: '#0c2530', healthFill: 'gradient', healthSpan: 'bar', healthGrad1: '#1282a2', healthGrad2: '#7ff6ff', ...box4('bgRadius', 0), ...box4('healthRadius', 0), stepsOn: true, stepsStyle: 'gap', stepsCount: 24, stepsWidth: 3, stepsSlant: 20, textFont: 'bahnschrift', textContent: '{percent}%', textAlign: 'right', textOffX: -10, textSize: 17, textOutline: 2, textOutlineColor: '#0c2530' }],
+  ['Retro', { width: 240, height: 32, pixel: 4, textOn: false, frameCurve: 'step', ...box4('frameRadius', 4), frameBorderWidth: 4, frameBorderColor: '#1a1c2c', bgColor: '#566c86', healthFill: 'bands', healthTile: 3, healthAngle: 180, healthGrad1: '#a7f070', healthGrad2: '#257179', ...box4('bgRadius', 0), ...box4('healthRadius', 0), iconOn: true, iconType: 'pxheart', iconSize: 44, iconOffX: -4, iconOffY: 2, iconColor: '#b13e53' }],
+  ['Handheld', { width: 240, height: 30, pixel: 2, palette: 'gameboy', frameBorderWidth: 2, frameBorderColor: '#0f380f', ...box4('framePadding', 2), bgColor: '#9bbc0f', healthColor: '#306230', ...box4('bgRadius', 0), ...box4('healthRadius', 0), textFont: 'px5', textSize: 14, textContent: 'HP {current}', textColor: '#9bbc0f', textOutline: 2, textOutlineColor: '#0f380f' }],
+  ['Mana', { width: 320, height: 26, healthFill: 'gradient', healthAngle: 180, healthGrad1: '#59b6ff', healthGrad2: '#2438c9', healthShine: 70, bgColor: '#141a3d', ...box4('bgRadius', 13), ...box4('healthRadius', 13), frameBorderWidth: 2, frameBorderColor: '#8fa8ff', ...box4('frameRadius', 13), iconOn: true, iconType: 'drop', iconSize: 34, iconColor: '#59b6ff', iconOutline: 2, iconOutlineColor: '#141a3d', textSize: 14 }],
+  ['Stamina', { width: 300, height: 12, textOn: false, healthFill: 'gradient', healthGrad1: '#8ee04e', healthGrad2: '#f2e14c', healthSpan: 'bar', bgColor: '#26321f', ...box4('bgRadius', 6), ...box4('healthRadius', 6), stepsOn: true, stepsStyle: 'tick', stepsCount: 8, stepsWidth: 2, stepsColor: '#26321f' }],
+  ['Experience', { width: 480, height: 12, healthFill: 'gradient', healthGrad1: '#7b4dff', healthGrad2: '#e07bff', bgColor: '#2a2140', ...box4('bgRadius', 6), ...box4('healthRadius', 6), textPlace: 'below', textAlign: 'right', textContent: '{current} / {max} XP', textSize: 13, textColor: '#e7d9ff' }],
+  ['Power cells', { width: 300, height: 44, frameBorderWidth: 3, frameBorderColor: '#8996a3', frameCurve: 'cut', ...box4('frameRadius', 10), ...box4('framePadding', 5), bgColor: '#222a33', ...box4('bgRadius', 0), ...box4('healthRadius', 0), healthFill: 'hp', healthShine: 35, stepsOn: true, stepsStyle: 'pill', stepsCount: 8, stepsWidth: 5, stepsSnap: 'whole', stepsCurve: 'cut', ...box4('stepsRadius', 5), textOn: false }],
+  ['Danger', { width: 380, height: 30, healthFill: 'stripes', healthTile: 12, healthAngle: 45, healthGrad1: '#ffc400', healthGrad2: '#1d1d1d', bgColor: '#4b4b4b', frameBorderWidth: 3, frameBorderColor: '#1d1d1d', ...box4('bgRadius', 0), ...box4('healthRadius', 0), healthShade: 30, textFont: 'impact', textWeight: 'normal', textSize: 20, textOutline: 3, textOutlineColor: '#1d1d1d', textContent: '{percent}%' }],
+  ['Tank', { width: 46, height: 190, dir: 'bottom', healthFill: 'gradient', healthGrad1: '#19a974', healthGrad2: '#7df0c1', healthSpan: 'bar', bgColor: '#17332c', ...box4('bgRadius', 23), ...box4('healthRadius', 0), clip: 'bg', stepsOn: true, stepsStyle: 'tick', stepsCount: 10, stepsColor: '#e9fff6', stepsOpacity: 55, textContent: '{percent}', textSize: 18, textOutline: 2, textOutlineColor: '#17332c' }],
+  ['Candy', { width: 320, height: 38, frameBorderWidth: 5, frameBorderColor: '#ffffff', ...box4('frameRadius', 19), frameShadowY: 3, frameShadowBlur: 5, frameShadowColor: '#7a2d55', ...box4('frameMargin', 8), bgColor: '#ffd3e6', healthFill: 'stripes', healthAngle: 45, healthTile: 10, healthGrad1: '#ff5fa2', healthGrad2: '#ff8fc0', healthShine: 40, ...box4('bgRadius', 14), ...box4('healthRadius', 14), textFont: 'comic', textOutline: 3, textOutlineColor: '#b02a6b' }],
+  ['Fantasy', { width: 360, height: 36, frameBorderWidth: 5, frameBorderStyle: 'double', frameBorderColor: '#d9b45b', frameCurve: 'scoop', ...box4('frameRadius', 10), bgColor: '#2b1a12', healthFill: 'gradient', healthAngle: 180, healthGrad1: '#e04a3a', healthGrad2: '#8a1620', ...box4('bgRadius', 0), ...box4('healthRadius', 0), iconOn: true, iconType: 'shield', iconSize: 46, iconOffX: 8, iconFill: 'gradient', iconAngle: 180, iconGrad1: '#f0dca8', iconGrad2: '#a8843a', iconOutline: 3, iconOutlineColor: '#2b1a12', textFont: 'palatino', textColor: '#ffeec2', textOutline: 2, textOutlineColor: '#2b1a12' }],
+  ['Overshield', { width: 400, height: 30, shieldOn: true, shieldFill: 'stripes', shieldAngle: 45, shieldTile: 6, dmgOn: true, healthSpan: 'bar', ...['bg', 'dmg', 'health', 'shield'].reduce((o, p) => ({ ...o, ...box4(p + 'Radius', 4) }), {}), bgColor: '#20262e', stepsOn: true, stepsCount: 4, stepsColor: '#20262e', textContent: '{left} + {shield}', textSize: 15, textOutline: 2 }],
+  ['Party', { width: 300, height: 26, bgColor: '#2b2f3f', ...box4('bgRadius', 5), ...box4('healthRadius', 5), healthFill: 'gradient', healthAngle: 180, healthGrad1: '#6fe08a', healthGrad2: '#2c9c5a', healthShine: 20, labelOn: true, labelContent: 'Mira', labelPlace: 'above', labelOffX: 2, labelSize: 17, labelOutline: 2, labelOutlineColor: '#2b2f3f', textPlace: 'above', textAlign: 'right', textOffX: -2, textSize: 15, textOutline: 2, textOutlineColor: '#2b2f3f' }],
+  ['Neon', { width: 360, height: 26, ...box4('frameMargin', 14), frameBorderWidth: 3, frameBorderColor: '#ff3ea5', frameShadowBlur: 12, frameShadowColor: '#ff3ea5', ...box4('frameRadius', 13), ...box4('framePadding', 4), bgColor: '#1b0f24', ...box4('bgRadius', 6), ...box4('healthRadius', 6), healthFill: 'gradient', healthSpan: 'bar', healthGrad1: '#36e0ff', healthMidOn: true, healthMid: '#8f6bff', healthGrad2: '#ff3ea5', healthShadowBlur: 6, healthShadowColor: '#8f6bff', textOn: false }],
+  ['Flask', { width: 70, height: 150, dir: 'bottom', frameBorderWidth: 5, frameBorderColor: '#dfe9ee', ...box4('frameRadius', 32), frameRadius0: 12, frameRadius1: 12, frameCurve: 'smooth', bgColor: '#26323c', ...box4('bgRadius', 0), ...box4('healthRadius', 0), healthFill: 'gradient', healthSpan: 'bar', healthAngle: 0, healthGrad1: '#b3133a', healthGrad2: '#ff6a7d', bgShine: 25, textOn: false, labelOn: true, labelAlign: 'center', labelOffX: 0, labelContent: '{percent}%', labelSize: 18, labelOutline: 2, labelOutlineColor: '#26323c' }],
+].map(([name, look]) => ({ name, look }));
+
+/* A coherent random look: one hue, a matching dark, random shape and style */
+function randomLook() {
+  const R = Math.random, pick = list => list[Math.floor(R() * list.length)], hue = R() * 360;
+  const hsl = (h, s, l) => { const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+  const dark = hsl(hue + 20, .35, .12), h = pick([16, 24, 32, 40, 48]), radius = pick([0, 4, 8, h / 2]), curve = pick(Object.keys(OPT.Curve)), border = pick([0, 2, 3, 4]);
+  const look = {
+    width: pick([240, 320, 400, 480]), height: h, slant: pick([0, 0, 0, 20, -20]), clip: 'bg',
+    frameBorderWidth: border, frameBorderStyle: pick(['solid', 'solid', 'raised', 'double']), frameBorderColor: pick([dark, hsl(hue, .5, .8), '#ffffff', hsl(hue + 40, .6, .55)]), frameCurve: curve, ...box4('frameRadius', radius + (radius && border)), ...box4('framePadding', pick([0, 0, 2])),
+    bgColor: dark, bgCurve: curve, ...box4('bgRadius', radius), healthCurve: curve, ...box4('healthRadius', pick([0, radius])),
+    healthFill: pick(['solid', 'gradient', 'gradient', 'bands', 'stripes', 'radial']), healthColor: hsl(hue, .75, .5), healthGrad1: hsl(hue, .8, .62), healthGrad2: hsl(hue + pick([-40, 25, 60]), .8, .42), healthAngle: pick([45, 90, 135, 180]), healthTile: pick([4, 6, 8, 12]), healthSpan: 'bar',
+    healthShine: pick([0, 0, 30, 60]), healthShade: pick([0, 0, 30]),
+    stepsOn: R() < .4, stepsStyle: pick(['line', 'gap', 'tick', 'pill']), stepsCount: pick([4, 5, 8, 10, 12]), stepsWidth: pick([2, 3]), stepsColor: dark,
+    textOn: h >= 24 && R() < .8, textFont: pick(['system', 'px5', 'impact', 'bahnschrift', 'georgia', 'verdana']), textSize: Math.round(h * .5), textOutline: 2, textOutlineColor: dark, textContent: pick(['{current} / {max}', '{percent}%', 'HP {current}']),
+    iconOn: R() < .4, iconType: pick(['heart', 'pxheart', 'shield', 'star', 'bolt', 'drop', 'flame', 'skull']), iconSize: h + 8, iconColor: hsl(hue, .8, .6), iconOutline: 2, iconOutlineColor: dark,
+  };
+  return look;
+}
+
+/* ============================ UI state ============================= */
+const LOOKS = {
+  dusk: { name: 'Dusk', c: ['#1f2b3a', '#28374a', '#ffc24b'] },
+  console: { name: 'Console', c: ['#c9c5d2', '#f6f5f9', '#5a3d9e'] },
+  handheld: { name: 'Handheld', c: ['#8b956d', '#c4cfa1', '#1f2414'] },
+};
+const BACKDROPS = { checker: 'Checker', black: 'Black', grey: 'Grey', white: 'White', sky: 'Sky', grass: 'Meadow', cave: 'Cave', color: 'Color' };
+const ZOOMS = { fit: 'Fit', '.5': '50%', '1.0': '100%', '2.0': '200%', '3.0': '300%', '4.0': '400%', '8.0': '800%' } /* not plain integers, those would be sorted first */;
+const ui = { mode: 'advanced', view: 'advanced', layer: 'health', tabs: {}, layerTab: 'fill', linked: {}, playing: false, step: -1, test: null };
+const prefs = { layout: 'side', look: 'dusk', zoom: 'fit', backdrop: 'checker', backColor: '#3b5b7a', grid: false, sizes: true, show: 'bar', speed: 1 };
+const store = {
+  get(key) { try { return JSON.parse(localStorage.getItem('healthbar-' + key)); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem('healthbar-' + key, JSON.stringify(value)); return true; } catch { return false; } },
+};
+{
+  const saved = store.get('ui') || {}, valid = { layout: ['side', 'dock'], look: Object.keys(LOOKS), zoom: Object.keys(ZOOMS), backdrop: Object.keys(BACKDROPS), show: ['bar', 'states', 'frames', 'hud', 'enemy', 'boss'], speed: [.25, .5, 1, 2] };
+  for (const k of Object.keys(prefs)) if (typeof saved[k] === typeof prefs[k] && (!valid[k] || valid[k].includes(saved[k]))) prefs[k] = saved[k];
+  prefs.backColor = hex(prefs.backColor) || '#3b5b7a';
+}
+function applyPrefs() {
+  const root = document.documentElement.dataset, stage = $('stage');
+  root.layout = prefs.layout; root.look = prefs.look;
+  stage.dataset.backdrop = stage.style.backgroundImage ? 'image' : prefs.backdrop;
+  stage.style.setProperty('--back', prefs.backColor);
+  store.set('ui', prefs);
+  draw();
+}
+
+/* ============================= Small tools ========================= */
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined) continue;
+    if (k in n) n[k] = v; else n.setAttribute(k, v);
+  }
+  n.append(...kids.filter(k => k !== null && k !== undefined));
+  return n;
+};
+let toastTimer;
+function say(text, action) {
+  $('status').textContent = text;
+  $('toast').replaceChildren(text);
+  if (action) { const b = el('button', { className: 'btn small', textContent: action.label }); b.onclick = () => { $('toast').hidden = true; action.run(); }; $('toast').append(b); }
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, action ? 6000 : 3500);
+}
+function saveFile(data, name, note = '') {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'application/json' })), a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
+  say(`Saved ${name}${note && ', ' + note}`);
+}
+/* Runs an export, shows that it is working and reports what went wrong */
+const exporting = run => async e => {
+  const b = e.currentTarget;
+  b.disabled = true; b.setAttribute('aria-busy', 'true');
+  await new Promise(r => setTimeout(r, 30));
+  try { await run(); } catch (err) { say(err.message || 'The export did not work. Try a smaller size.'); }
+  b.disabled = false; b.removeAttribute('aria-busy');
+};
+const pickFile = accept => new Promise(ok => { const i = el('input', { type: 'file', accept }); i.onchange = () => ok(i.files[0]); i.click(); });
+const dataUrl = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+
+/* ========================== State -> controls ====================== */
+function setState(key, value, source) {
+  state = { ...state, [key]: value };
+  if (key === 'sSteps') state.sProgress = Math.min(state.sProgress, value);
+  syncControls(source); touch(); draw();
+}
+function syncControls(source) {
+  $('curR').max = Math.max(1, state.maxHp);
+  $('proR').max = state.sSteps;
+  $('proOut').textContent = `${state.sProgress} / ${state.sSteps}`;
+  document.querySelectorAll('[data-key]').forEach(n => {
+    if (n === source) return;
+    const v = state[n.dataset.key];
+    if (n.type === 'radio') n.checked = n.value === v;
+    else if (n.type === 'checkbox') n.checked = v;
+    else if (n.value !== String(v)) { n.value = v; n.removeAttribute('aria-invalid'); }
+  });
+}
+/* Settings that decide which rows are shown */
+const REBUILD = /Fill$|PlateOn$|MidOn$|^(stepsStyle|iconType|(text|label)Font|animType|animAlso|sheetFrom|moveFormat|expFormat|expBgOn|expScale|engine)$/;
+document.addEventListener('input', e => {
+  const n = e.target, key = n.dataset.key;
+  if (!key) return;
+  let v = n.value;
+  if (n.type === 'checkbox') v = n.checked;
+  else if (n.type === 'number' || n.type === 'range') v = clampTo(key, v);
+  else if (n.dataset.hex !== undefined) {
+    v = hex(v);
+    if (!v) { n.setAttribute('aria-invalid', 'true'); return; }
+    n.removeAttribute('aria-invalid');
+  }
+  if (n.dataset.group) state = { ...state, ...each(n.dataset.group, v) };
+  setState(key, v, n);
+  const layer = LAYERS.find(l => l.id + 'On' === key);
+  if (layer) selectLayer(layer.id);
+  else if (REBUILD.test(key) && n.type !== 'number') buildPanel(`[data-key="${key}"]`);
+});
+/* Leaving a field shows the value that is really used */
+document.addEventListener('change', e => { if (e.target.dataset.key) syncControls(); });
+
+/* ============================ Undo, autosave ======================= */
+let past = [{ state, mode: ui.mode }], at = 0, pending = 0;
+function touch() { clearTimeout(pending); pending = setTimeout(commit, 350); undoButtons(); }
+function commit() {
+  clearTimeout(pending); pending = 0;
+  if (past[at].state === state && past[at].mode === ui.mode) return;
+  past = [...past.slice(Math.max(0, at - 80), at + 1), { state, mode: ui.mode }];
+  at = past.length - 1;
+  store.set('last', past[at]);
+  undoButtons();
+}
+function undoButtons() { $('undo').disabled = !at && !pending; $('redo').disabled = at >= past.length - 1; }
+function travel(step) {
+  if (pending) commit();
+  if (!past[at + step]) return;
+  at += step;
+  ({ state } = past[at]);
+  setMode(past[at].mode);
+  store.set('last', past[at]);
+  undoButtons();
+}
+/* Replace the whole bar, as one undo step */
+function loadBar(next, mode = 'advanced') {
+  if (pending) commit();
+  state = cleanState(next);
+  ui.linked = {};
+  setMode(mode);
+  commit();
+}
+function setMode(mode) {
+  ui.mode = mode;
+  if (ui.view === 'simple' || ui.view === 'advanced') ui.view = mode;
+  refresh();
+}
+function refresh() {
+  document.querySelectorAll('[name="view"]').forEach(r => { r.checked = r.value === ui.view; });
+  document.documentElement.dataset.view = ui.view;
+  $('layers').hidden = ui.view !== 'advanced';
+  $('stripAdvanced').hidden = ui.mode === 'simple'; $('stripSimple').hidden = ui.mode !== 'simple';
+  selectLayer(ui.layer);
+  syncControls(); loadAssets(); draw();
+}
+/* Pictures and fonts live in the state as data URLs and need decoding */
+const assets = { image: '', font: '' };
+async function loadAssets() {
+  if (assets.image !== state.iconImage) {
+    const src = assets.image = state.iconImage;
+    userImage = null;
+    if (src) { const img = new Image(); img.src = src; try { await img.decode(); if (assets.image === src) { userImage = img; draw(); } } catch { say('This picture could not be read.'); } }
+  }
+  if (assets.font !== state.textFontData) {
+    const src = assets.font = state.textFontData;
+    for (const f of [...document.fonts]) if (f.family.replace(/["']/g, '') === 'hbUser') document.fonts.delete(f);
+    if (src) { try { const f = await new FontFace('hbUser', `url(${src})`).load(); if (assets.font === src) { document.fonts.add(f); draw(); } } catch { say('This font file could not be read. Use TTF, OTF or WOFF.'); } }
+  }
+}
+
+/* =========================== Control builders ====================== */
+const num = (key, label, cls = '') => {
+  const [min, max] = limitsOf(key);
+  return el('input', { type: 'number', className: 'num ' + cls, min, max, value: state[key], 'data-key': key, 'aria-label': label, title: label, inputMode: min < 0 ? 'text' : 'numeric' });
+};
+const sel = (key, label, keep = () => true) => {
+  const s = el('select', { 'data-key': key, 'aria-label': label, title: label });
+  for (const [v, t] of Object.entries(optionsOf(key))) if (keep(v)) s.append(el('option', { value: v, textContent: t }));
+  s.value = state[key];
+  return s;
+};
+const text = (key, label) => el('input', { type: 'text', className: 'txt', value: state[key], maxLength: 200, 'data-key': key, 'aria-label': label, title: label });
+const color = (key, label) => [
+  el('input', { type: 'color', value: state[key], 'data-key': key, 'aria-label': label + ' picker', title: label }),
+  el('input', { type: 'text', className: 'txt hex', value: state[key], maxLength: 7, spellcheck: false, 'data-key': key, 'data-hex': '', 'aria-label': label + ' hex code', title: label })];
+const range = (key, label, u) => {
+  const r = el('input', { type: 'range', 'data-key': key, 'aria-label': label });
+  [r.min, r.max] = limitsOf(key); r.value = state[key];
+  return [r, num(key, label + ' value', 'w3'), unit(u)];
+};
+const check = (key, label) => el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: state[key], 'data-key': key }), label);
+const unit = u => u ? el('span', { className: 'unit', textContent: u }) : null;
+const button = (label, run, cls = '') => { const b = el('button', { type: 'button', className: 'btn ' + cls, textContent: label }); b.onclick = run; return b; };
+const note = t => el('span', { className: 'unit note', textContent: t });
+const LINK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">';
+const ICON = {
+  linked: LINK + '<path d="M6.5 9.5l3-3M7 4.5l1.6-1.6a3.2 3.2 0 014.5 4.5L11.500 9M9 11.500l-1.600 1.600a3.200 3.200 0 01-4.500-4.500L4.500 7"/></svg>',
+  split: LINK + '<path d="M8 3.500l.6-.6a3.200 3.200 0 014.500 4.500l-.6.6M8 12.500l-.6.6a3.200 3.200 0 01-4.500-4.500l.6-.6M3 3l10 10"/></svg>',
+  swap: LINK + '<path d="M3 5.500h9M9.500 3L12 5.500 9.500 8M13 10.500H4M6.500 8L4 10.500 6.500 13"/></svg>',
+};
+const SIDES = { side: ['top', 'right', 'bottom', 'left'], corner: ['top left', 'top right', 'bottom right', 'bottom left'] };
+/* One field for all sides or corners, or one for each */
+function quad(key, label, kind) {
+  const linked = ui.linked[key] ?? four(state, key).every((v, i, a) => v === a[0]);
+  const link = el('button', { type: 'button', className: 'link', 'aria-pressed': String(linked), innerHTML: linked ? ICON.linked : ICON.split,
+    'aria-label': `Same ${label.toLowerCase()} on all ${kind}s`, title: linked ? `Edit each ${kind} separately` : `Use one value for all ${kind}s`, 'data-link': key });
+  link.onclick = () => {
+    ui.linked[key] = !linked;
+    if (!linked) { state = { ...state, ...each(key, state[key + 0]) }; touch(); draw(); }
+    buildPanel(`[data-link="${key}"]`);
+  };
+  if (linked) { const n = num(key + 0, `${label}, all ${kind}s`); n.dataset.group = key; return [n, unit('px'), link]; }
+  return [...SIDES[kind].map((name, i) => num(key + i, `${label}, ${name}`, `q ${kind} ${kind}-${i}`)), link];
+}
+const twoColors = p => {
+  const swap = el('button', { type: 'button', className: 'link', innerHTML: ICON.swap, 'aria-label': 'Swap colors', title: 'Swap colors' });
+  swap.onclick = () => { state = { ...state, [p + 'Grad1']: state[p + 'Grad2'], [p + 'Grad2']: state[p + 'Grad1'] }; syncControls(); touch(); draw(); };
+  return [...color(p + 'Grad1', 'Color 1'), ...color(p + 'Grad2', 'Color 2'), swap];
+};
+/* A small menu that adds a placeholder to the text */
+function insertValue(p) {
+  const s = el('select', { className: 'plus', 'aria-label': 'Insert a value', title: 'Insert a value' }, el('option', { textContent: '+', value: '' }),
+    ...['current', 'max', 'percent', 'left', 'missing', 'damage', 'shield'].map(k => el('option', { textContent: `{${k}}`, value: `{${k}}` })));
+  s.onchange = () => { if (s.value) { setState(p + 'Content', (state[p + 'Content'] + s.value).slice(0, 200)); s.value = ''; } };
+  return s;
+}
+const uploadRow = (label, has, pick, clear) => [button(has ? 'Replace file' : 'Choose file', pick), has ? button('Remove', clear) : null].filter(Boolean);
+
+/* ============================== Panels ============================= */
+/* A row is [label, builder, condition]. At most six rows per tab. */
+const fillTab = (p, bar) => ({ id: 'fill', name: 'Fill', rows: [
+  ['Fill', () => [sel(p + 'Fill', 'Fill')]],
+  ['Color', () => color(p + 'Color', 'Color'), s => s[p + 'Fill'] === 'solid'],
+  ['Low HP', () => [...color(p + 'Hp0', 'Color at low HP'), num('hpLow', 'Low up to this percentage', 'w3'), unit('%')], s => s[p + 'Fill'] === 'hp'],
+  ['Medium', () => [...color(p + 'Hp1', 'Color at medium HP'), num('hpMid', 'Medium up to this percentage', 'w3'), unit('%')], s => s[p + 'Fill'] === 'hp'],
+  ['High HP', () => color(p + 'Hp2', 'Color at high HP'), s => s[p + 'Fill'] === 'hp'],
+  ['Colors', () => twoColors(p), s => !['solid', 'hp'].includes(s[p + 'Fill'])],
+  ['Middle', () => [check(p + 'MidOn', ''), ...(state[p + 'MidOn'] ? color(p + 'Mid', 'Middle color') : [note('Off')])], s => ['gradient', 'radial'].includes(s[p + 'Fill'])],
+  ['Angle', () => range(p + 'Angle', 'Angle', '°'), s => ['gradient', 'bands', 'stripes'].includes(s[p + 'Fill'])],
+  ['Size', () => range(p + 'Tile', 'Pattern size', 'px'), s => ['stripes', 'checker', 'dots'].includes(s[p + 'Fill'])],
+  ['Bands', () => [num(p + 'Tile', 'Number of bands, 2 to 32')], s => s[p + 'Fill'] === 'bands'],
+  ['Stretch', () => [sel(p + 'Span', 'Stretch colors over')], s => bar && ['gradient', 'radial', 'bands'].includes(s[p + 'Fill'])],
+] });
+const shapeTab = p => ({ id: 'shape', name: 'Shape', rows: [
+  ['Margin', () => quad(p + 'Margin', 'Margin', 'side')],
+  ['Padding', () => quad(p + 'Padding', 'Padding', 'side')],
+  ['Corners', () => quad(p + 'Radius', 'Corners', 'corner')],
+  ['Curve', () => [sel(p + 'Curve', 'Corner curve')]],
+] });
+const borderTab = (p, plate) => ({ id: 'border', name: 'Border', rows: [
+  ['Border', () => [num(p + 'BorderWidth', 'Border width', 'w3'), unit('px'), sel(p + 'BorderStyle', 'Border style')]],
+  ['Color', () => color(p + 'BorderColor', 'Border color')],
+  ['Backdrop', () => [check(p + 'PlateOn', ''), ...(state[p + 'PlateOn'] ? color(p + 'PlateColor', 'Backdrop color') : [note('Off')])], () => plate],
+  ['Layer style', () => styleButtons(p)],
+] });
+const effectsTab = p => ({ id: 'effects', name: 'Effects', rows: [
+  ['Opacity', () => range(p + 'Opacity', 'Opacity', '%')],
+  ['Shine', () => range(p + 'Shine', 'Shine', '%')],
+  ['Shade', () => range(p + 'Shade', 'Shade', '%')],
+  ['Shadow', () => [unit('X'), num(p + 'ShadowX', 'Shadow X'), unit('Y'), num(p + 'ShadowY', 'Shadow Y'), unit('Blur'), num(p + 'ShadowBlur', 'Shadow blur')]],
+  ['Color', () => color(p + 'ShadowColor', 'Shadow color')],
+] });
+/* Copies fill, shape, border and effects from one layer to another */
+const STYLE_KEYS = Object.keys(part('', '#000000', '#000000', '#000000'));
+let copied = null;
+const styleButtons = p => {
+  const paste = button('Paste', () => {
+    state = { ...state, ...Object.fromEntries(Object.entries(copied).map(([k, v]) => [p + k, v])) };
+    ui.linked = {}; touch(); buildPanel(); draw(); say('Pasted the style');
+  });
+  paste.disabled = !copied;
+  return [button('Copy', () => { copied = Object.fromEntries(STYLE_KEYS.map(k => [k, state[p + k]])); buildPanel(); say('Copied the style. Open another layer and press Paste.'); }), paste];
+};
+const textTabs = p => [
+  { id: 'text', name: 'Text', rows: [
+    ['Text', () => [text(p + 'Content', 'You can use {current} {max} {percent} {left} {missing} {damage} {shield}'), insertValue(p)]],
+    ['Font', () => [sel(p + 'Font', 'Font')]],
+    ['Name', () => [text(p + 'FontName', 'Name of a font installed on your computer')], s => s[p + 'Font'] === 'name'],
+    ['File', () => uploadRow('Font', state.textFontData, () => chooseFont(p), clearFont), s => s[p + 'Font'] === 'file'],
+    ['Size', () => [num(p + 'Size', 'Font size', 'w3'), unit('px'), sel(p + 'Weight', 'Font weight')]],
+    ['Style', () => [check(p + 'Italic', 'Italic'), sel(p + 'Case', 'Letter case')]],
+  ] },
+  { id: 'place', name: 'Place', rows: [
+    ['Across', () => [sel(p + 'Align', 'Position across')]],
+    ['Height', () => [sel(p + 'Place', 'Position in height')]],
+    ['Offset', () => [unit('X'), num(p + 'OffX', 'Offset X'), unit('Y'), num(p + 'OffY', 'Offset Y')]],
+    ['Spacing', () => [num(p + 'Spacing', 'Letter spacing'), unit('px')]],
+    ['Outline', () => [num(p + 'Outline', 'Outline width', 'w3'), unit('px'), ...color(p + 'OutlineColor', 'Outline color')]],
+  ] }, fillTab(p), ...boxTabs(p, true)];
+const boxTabs = (p, plate) => [shapeTab(p), borderTab(p, plate), effectsTab(p)];
+const clearImage = () => { state = { ...state, iconImage: '' }; touch(); loadAssets(); buildPanel(); draw(); };
+const clearFont = () => { state = { ...state, textFontData: '' }; touch(); loadAssets(); buildPanel(); draw(); };
+async function chooseImage(file) {
+  file = file instanceof File ? file : await pickFile('image/*');
+  if (!file) return;
+  if (file.size > 1.5e6) return say('This picture is larger than 1.5 MB. Use a smaller one.');
+  state = { ...state, iconOn: true, iconType: 'image', iconImage: await dataUrl(file) };
+  touch(); loadAssets(); buildPanel(); syncControls(); draw();
+}
+async function chooseFont(p) {
+  const file = await pickFile('.ttf,.otf,.woff,.woff2');
+  if (!file) return;
+  if (file.size > 3e6) return say('This font is larger than 3 MB. Use a smaller one.');
+  // some systems report no type for fonts, so give the data URL a neutral one
+  state = { ...state, [p + 'Font']: 'file', textFontData: (await dataUrl(file)).replace(/^data:[^;,]*/, 'data:application/octet-stream') };
+  touch(); loadAssets(); buildPanel(); draw();
+}
+const LAYERS = [
+  { id: 'icon', name: 'Icon', off: 'Puts a symbol or your own picture next to the bar.', tabs: [
+    { id: 'icon', name: 'Icon', rows: [
+      ['Icon', () => [sel('iconType', 'Icon')]],
+      ['Picture', () => uploadRow('Picture', state.iconImage, chooseImage, clearImage), s => s.iconType === 'image'],
+      ['Size', () => [num('iconSize', 'Icon size'), unit('px')]],
+      ['Place', () => [sel('iconPlace', 'Place')]],
+      ['Offset', () => [unit('X'), num('iconOffX', 'Offset X'), unit('Y'), num('iconOffY', 'Offset Y')]],
+      ['Outline', () => [num('iconOutline', 'Outline width', 'w3'), unit('px'), ...color('iconOutlineColor', 'Outline color')], s => s.iconType !== 'image'],
+    ] }, fillTab('icon'), ...boxTabs('icon', true)] },
+  { id: 'label', name: 'Label', off: 'Adds a second text, for example a name next to the numbers.', tabs: textTabs('label') },
+  { id: 'text', name: 'Text', off: 'Shows the HP values or any text on the bar.', tabs: textTabs('text') },
+  { id: 'frame', name: 'Frame', tabs: [
+    { id: 'bar', name: 'Bar', rows: [
+      ['Size', () => [num('width', 'Width'), unit('×'), num('height', 'Height'), unit('px')]],
+      ['Fill from', () => [sel('dir', 'Fill from')]],
+      ['Slant', () => range('slant', 'Slant', '°')],
+      ['Clip bars', () => [sel('clip', 'Clip bars to')]],
+    ] },
+    { id: 'color', name: 'Color', rows: [
+      ['Pixel size', () => range('pixel', 'Pixel size', 'px')],
+      ['Palette', () => [sel('palette', 'Color palette')]],
+      ['Hue', () => range('hue', 'Hue shift', '°')],
+      ['Vivid', () => range('sat', 'Saturation', '%')],
+      ['Light', () => range('bright', 'Brightness', '%')],
+    ] }, ...boxTabs('frame')] },
+  { id: 'steps', name: 'Segments', off: 'Splits the bar into parts, or turns it into hearts, stars and more.', tabs: [
+    { id: 'steps', name: 'Segments', rows: [
+      ['Style', () => [sel('stepsStyle', 'Segment style')]],
+      ['Count', () => [num('stepsCount', 'Number of segments')]],
+      ['Gap', () => [num('stepsWidth', 'Width of the lines or gaps'), unit('px')]],
+      ['Slant', () => range('stepsSlant', 'Slant of the lines', '°'), s => ['line', 'tick', 'gap'].includes(s.stepsStyle)],
+      ['Snap HP', () => [sel('stepsSnap', 'HP snaps to')]],
+    ] }, fillTab('steps'), ...boxTabs('steps')] },
+  { id: 'shield', name: 'Shield', off: 'Adds a second bar for armor, shields or temporary HP.', tabs: [
+    { id: 'shield', name: 'Shield', rows: [
+      ['Amount', () => [num('shieldAmount', 'Shield amount'), unit('HP')]],
+      ['Place', () => [sel('shieldPlace', 'Place')]],
+    ] }, fillTab('shield', true), ...boxTabs('shield')] },
+  { id: 'health', name: 'Health', tabs: [fillTab('health', true), ...boxTabs('health')] },
+  { id: 'dmg', name: 'Damage', off: 'Shows the HP just lost in a second color behind the health.', tabs: [fillTab('dmg', true), ...boxTabs('dmg')] },
+  { id: 'bg', name: 'Background', tabs: [fillTab('bg'), ...boxTabs('bg')] },
+];
+const scaleRow = ['Scale', () => [num('expScale', 'Scale', 'w3'), unit('×'), sel('expMethod', 'How to enlarge')]];
+const saveProject = () => saveFile(JSON.stringify({ app: 'health-bar-generator', version: 4, mode: ui.mode, state }, null, 2), `${fileName()}.json`);
+async function openProject(file) {
+  file = file instanceof File ? file : await pickFile('.json,application/json');
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (d?.app !== 'health-bar-generator' || typeof d.state !== 'object') throw 0;
+    loadBar(d.state, d.mode === 'simple' ? 'simple' : 'advanced');
+    say(`Opened ${file.name}`);
+  } catch { say(`${file.name} is not a health bar file. Open a .json saved with this tool.`); }
+}
+const VIEWS = {
+  simple: [{ id: 'simple', rows: [
+    ['Size', () => [num('sWidth', 'Width'), unit('×'), num('sHeight', 'Height'), unit('px')]],
+    ['Corners', () => [num('sRadius', 'Corners'), unit('px')]],
+    ['Steps', () => range('sSteps', 'Steps')],
+    ['Color', () => color('sColor', 'Color')],
+    ['Empty', () => color('sBg', 'Empty color')],
+  ] }],
+  animate: [
+    { id: 'motions', name: 'Motions', build: buildMotions },
+    { id: 'timing', name: 'Timing', rows: [
+      ['Length', () => [num('animFrames', 'Number of frames', 'w3'), unit('frames'), num('animFps', 'Frames per second', 'w3'), unit('fps')]],
+      ['Pause', () => [num('animHold', 'Frames to wait at the end'), unit('frames at the end')]],
+      ['Repeat', () => [sel('animRepeat', 'Repeat')]],
+      ['Pace', () => [sel('animEase', 'Pace')], s => !CYCLE.includes(animTypeOf(s)) && animTypeOf(s) !== 'fight'],
+      ['', () => [button('Export animation', () => { ui.tabs.export = 'move'; setView('export'); })]],
+    ] },
+    { id: 'details', name: 'Details', rows: [
+      ['HP range', () => [num('animLow', 'Lowest HP in percent', 'w3'), unit('to'), num('animHigh', 'Highest HP in percent', 'w3'), unit('%')], s => ['drain', 'refill'].includes(animTypeOf(s))],
+      ['HP change', () => [num('dmgAmount', 'HP lost or gained'), unit('HP')], s => ['hit', 'heal'].includes(animTypeOf(s))],
+      ['Combine', () => [sel('animAlso', 'Second motion at the same time')], () => ui.mode !== 'simple'],
+      ['Strength', () => range('animStrength', 'Strength', '%'), s => !['drain', 'refill', 'appear', 'vanish', 'scroll'].includes(animTypeOf(s)) || !['none', 'scroll'].includes(alsoOf(s))],
+      ['Pattern', () => hasPattern(state) ? [note('Moves stripes, checkers and dots.')] : [button('Use stripes on health', useStripes)], usesPattern],
+    ] },
+  ],
+  export: [
+    { id: 'image', name: 'Image', rows: [
+      ['Name', () => [text('name', 'File name')]],
+      ['Format', () => [sel('expFormat', 'Format')]],
+      [...scaleRow, s => s.expFormat !== 'set'],
+      ['Backdrop', () => state.expFormat === 'jpeg' ? color('expBg', 'Background color') : [check('expBgOn', ''), ...(state.expBgOn ? color('expBg', 'Background color') : [note('Transparent')])]],
+      ['', () => [button('Save image', exporting(async () => {
+        if (state.expFormat === 'set') return saveSizes();
+        const c = imageCanvas(), type = 'image/' + state.expFormat, blob = await toBlob(c, type);
+        if (blob.type !== type) throw new Error('This browser cannot write that format. Use PNG.');
+        saveFile(blob, `${fileName()}.${state.expFormat === 'jpeg' ? 'jpg' : state.expFormat}`, `${c.width} × ${c.height} px`);
+      }), 'primary'), button('Copy', exporting(async () => {
+        const blob = await toBlob(imageCanvas());
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); say('Copied the image'); } catch { throw new Error('This page may not copy images here. Use Save image.'); }
+      }))]],
+    ] },
+    { id: 'sheet', name: 'Sheet', rows: [
+      ['Frames', () => [sel('sheetFrom', 'What the frames show'), state.sheetFrom === 'hp' ? num('sheetFrames', 'Number of frames', 'w3') : null]],
+      ['Columns', () => [num('sheetCols', 'Columns')]],
+      ['Gap', () => [num('sheetGap', 'Gap between frames'), unit('px')]],
+      scaleRow,
+      ['', () => [button('Save sheet', exporting(async () => { const { sheet, at: cells } = makeSheet(state.expScale, state.expMethod === 'smooth'); saveFile(await toBlob(sheet), `${fileName()}-sheet.png`, `${cells.length} frames`); }), 'primary'),
+        button('Save JSON', exporting(async () => saveFile(JSON.stringify(sheetData(makeSheet(state.expScale)), null, 2), `${fileName()}-sheet.json`)))]],
+    ] },
+    { id: 'move', name: 'Animated', rows: [
+      ['Format', () => [sel('moveFormat', 'Format')]],
+      scaleRow,
+      ['Edge color', () => color('moveMatte', 'GIF has no half-transparent pixels. Edges blend into this color.'), s => s.moveFormat === 'gif'],
+      ['Motion', () => [note(`${OPT.animType[animTypeOf(state)]}, ${animFrames(state).length} frames`), button('Change', () => setView('animate'), 'small')]],
+      ['', () => [button('Save file', exporting(saveAnimation), 'primary'), state.moveFormat === 'zip' ? null : button('Preview', exporting(async () => showResult(await makeAnimation())))]],
+    ] },
+    { id: 'layers', name: 'Layers', rows: [
+      ['Image size', () => [sel('layerCanvas', 'Image size')]],
+      ['Bars', () => [sel('layerFill', 'How full the bars are')]],
+      scaleRow,
+      ['One layer', () => [sel('layerPick', 'Layer'), button('Save', exporting(async () => { const l = layerSprite(state.layerPick); saveFile(await toBlob(l.canvas), `${fileName()}-${LAYER_FILE[state.layerPick]}.png`, `${l.w} × ${l.h} px`); }))]],
+      ['All layers', () => [button('Save all as ZIP', exporting(async () => saveFile(await layersZip(), `${fileName()}-layers.zip`)), 'primary')]],
+    ] },
+    { id: 'code', name: 'Code', build: box => {
+      const area = el('textarea', { className: 'code', readOnly: true, value: engineCode(), 'aria-label': 'Code', spellcheck: false });
+      box.append(el('div', { className: 'code-box' }, el('div', { className: 'ctl' }, sel('engine', 'Engine'), button('Copy', async () => {
+        try { await navigator.clipboard.writeText(area.value); say('Copied the code'); } catch { area.select(); say(document.execCommand('copy') ? 'Copied the code' : 'Press Ctrl+C to copy the selected code'); }
+      })), area));
+    } },
+  ],
+  library: [
+    { id: 'templates', name: 'Templates', build: box => {
+      const grid = el('div', { className: 'tiles' });
+      grid.append(tileButton('Surprise me', () => { loadBar({ ...state, ...DEFAULT_LOOK, ...randomLook() }); }, c => { c.font = '700 26px sans-serif'; c.fillStyle = getComputedStyle(document.body).color; c.textAlign = 'center'; c.fillText('?', 48, 23); }));
+      for (const t of TEMPLATES) grid.append(tileButton(t.name, () => loadBar({ ...state, ...DEFAULT_LOOK, ...t.look }), c => thumb(c, cleanState(t.look), 'advanced')));
+      box.append(grid);
+    } },
+    { id: 'mine', name: 'My bars', build: buildMine },
+    { id: 'file', name: 'File', rows: [
+      ['Name', () => [text('name', 'File name')]],
+      ['Project', () => [button('Save JSON', saveProject, 'primary'), button('Open JSON', openProject)]],
+      ['', () => [note('You can also drop a JSON file or picture on this page.')]],
+      ['Start over', () => [button('Reset everything', () => { loadBar({}, ui.mode); say('Reset the bar', { label: 'Undo', run: () => travel(-1) }); })]],
+    ] },
+  ],
+};
+const DEFAULT_LOOK = Object.fromEntries(Object.entries(DEFAULTS).filter(([k]) => !KEEP.test(k)));
+async function makeAnimation() {
+  const f = state.moveFormat, frames = drawFrames(motionFrames(), state.expScale, state.expMethod === 'smooth');
+  const opt = { fps: state.animFps, loop: state.animRepeat !== 'once', matte: state.moveMatte }, name = fileName(), info = `${frames.length} frames`;
+  if (f === 'gif') return { blob: await encodeGif(frames, opt), name: `${name}.gif`, info };
+  if (f === 'apng') return { blob: await encodeApng(frames, opt), name: `${name}-animated.png`, info };
+  const files = [];
+  for (const [i, c] of frames.entries()) files.push({ name: `${name}-${String(i).padStart(3, '0')}.png`, data: await bytesOf(c) });
+  return { blob: zip(files), name: `${name}-frames.zip`, info };
+}
+async function saveAnimation() { const { blob, name, info } = await makeAnimation(); saveFile(blob, name, info); }
+/* The same image in three sizes, named the way most engines expect */
+async function saveSizes() {
+  const files = [], smooth = state.expMethod === 'smooth';
+  checkSize(...spriteSize(state, 4));
+  for (const scale of [1, 2, 4]) files.push({ name: `${fileName()}${scale > 1 ? `@${scale}x` : ''}.png`, data: await bytesOf(imageCanvas(scale, smooth)) });
+  saveFile(zip(files), `${fileName()}-sizes.zip`, '3 images');
+}
+
+/* Draws a bar into a 96 x 32 sample */
+function thumb(c, s, mode) {
+  const big = renderSprite(document.createElement('canvas'), s, { mode }), k = Math.min(92 / big.width, 30 / big.height, 1);
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(big, (96 - big.width * k) / 2, (32 - big.height * k) / 2, big.width * k, big.height * k);
+}
+function tileButton(name, run, paint) {
+  const canvas = el('canvas', { width: 192, height: 64, 'aria-hidden': 'true' }), c = canvas.getContext('2d'), b = el('button', { type: 'button', className: 'tile' }, canvas, el('span', { textContent: name }));
+  c.scale(2, 2); paint(c);
+  b.onclick = run;
+  return b;
+}
+const myBars = () => { const list = store.get('saves'); return Array.isArray(list) ? list.filter(b => b && typeof b.state === 'object') : []; };
+function buildMine(box) {
+  const list = myBars(), name = el('input', { type: 'text', className: 'txt', value: state.name, maxLength: 60, 'aria-label': 'Name for this bar' }), tiles_ = el('div', { className: 'tiles' });
+  const put = next => { if (!store.set('saves', next)) { say('The browser could not store this. Use Library > File > Save JSON.'); return false; } buildPanel(); return true; };
+  const form = el('form', { className: 'ctl save-form' }, name, el('button', { className: 'btn primary', textContent: 'Save bar' }));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const title = name.value.trim() || 'Untitled', same = list.findIndex(b => b.name === title), entry = { name: title, mode: ui.mode, state: { ...state, name: title } }, next = [...list];
+    if (same >= 0) next[same] = entry; else next.unshift(entry);
+    state = { ...state, name: title };
+    if (put(next)) { touch(); say(same >= 0 ? `Updated ${title}` : `Saved ${title} in this browser`); }
+  };
+  list.forEach((b, i) => {
+    const s = cleanState(b.state), mode = b.mode === 'simple' ? 'simple' : 'advanced', title = String(b.name);
+    const x = el('button', { type: 'button', className: 'tile-x', textContent: '×', 'aria-label': `Delete ${title}`, title: `Delete ${title}` });
+    x.onclick = () => { if (put(list.filter((_, n) => n !== i))) say(`Deleted ${title}`, { label: 'Undo', run: () => put(list) }); };
+    tiles_.append(el('div', { className: 'tile-wrap' }, tileButton(title, () => { loadBar(b.state, mode); say(`Opened ${title}`); }, c => thumb(c, s, mode)), x));
+  });
+  box.append(form, list.length ? tiles_ : el('p', { className: 'empty', textContent: 'Bars you save here stay in this browser. Save as JSON to keep them safe or share them.' }));
+}
+
+function buildPanel(focus) {
+  const box = $('props'), bar = $('tabs'), layer = LAYERS.find(l => l.id === ui.layer), edit = ui.view === 'advanced';
+  const off = edit && layer.off && !state[layer.id + 'On'], tabs = edit ? layer.tabs : VIEWS[ui.view];
+  box.replaceChildren(); bar.replaceChildren();
+  bar.hidden = off || tabs.length < 2;
+  if (off) {
+    const label = layer.name.toLowerCase();
+    box.append(el('div', { className: 'off-note' }, el('p', { textContent: layer.off }), button(`Turn on ${label}`, () => { setState(layer.id + 'On', true); selectLayer(layer.id); $('tabs').querySelector('button')?.focus(); })));
+    return;
+  }
+  const want = edit ? ui.layerTab : ui.tabs[ui.view], tab = tabs.find(t => t.id === want) || tabs[0];
+  if (!bar.hidden) for (const t of tabs) {
+    const b = el('button', { type: 'button', className: 'tab', textContent: t.name, 'aria-pressed': String(t === tab) });
+    b.onclick = () => { if (edit) ui.layerTab = t.id; else ui.tabs[ui.view] = t.id; buildPanel(); draw(); $('tabs').children[tabs.indexOf(t)].focus(); };
+    bar.append(b);
+  }
+  if (tab.build) tab.build(box);
+  else if (ui.mode === 'simple' && tab.id === 'layers') box.append(el('p', { className: 'empty', textContent: 'The simple bar is a single layer. Switch to Advanced to export layers.' }));
+  else if (edit && tab.id === 'fill' && layer.id === 'icon' && state.iconType === 'image') box.append(el('p', { className: 'empty', textContent: 'Your picture keeps its own colors.' }));
+  else if (edit && tab.id === 'fill' && layer.id === 'steps' && !['line', 'tick'].includes(state.stepsStyle)) box.append(el('p', { className: 'empty', textContent: 'This style cuts the bars, so it has no color. Set the colors in Health and Background.' }));
+  else {
+    const rows = el('div', { className: 'rows' });
+    for (const [label, make, when] of tab.rows) if (!when || when(state)) rows.append(el('div', { className: 'row' }, el('span', { className: 'row-label', textContent: label }), el('div', { className: 'ctl' }, ...make().filter(Boolean))));
+    box.append(rows);
+  }
+  if (focus) box.querySelector(focus)?.focus();
+}
+function selectLayer(id) {
+  // picking a layer opens its own first tab unless you were on a tab every layer shares
+  if (ui.layer !== id && !['fill', 'shape', 'border', 'effects'].includes(ui.layerTab)) ui.layerTab = '';
+  ui.layer = id;
+  document.querySelectorAll('.layer-pick').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.layer === id)));
+  buildPanel();
+}
+function setView(view) {
+  stopTest();
+  if (!ui.playing && view !== 'export') ui.step = -1;
+  ui.view = view;
+  if (view === 'simple' || view === 'advanced') { if (ui.mode !== view) { ui.mode = view; touch(); } }
+  refresh();
+}
+for (const l of LAYERS) {
+  const pick = el('button', { type: 'button', className: 'layer-pick', 'data-layer': l.id },
+    el('canvas', { width: 128, height: 36, 'aria-hidden': 'true' }), el('span', { className: 'layer-name', textContent: l.name }));
+  pick.onclick = () => selectLayer(l.id);
+  const li = el('li', { className: 'layer', id: 'layer-' + l.id }, pick), label = `Show ${l.name.toLowerCase()}`;
+  if (l.off) li.append(el('input', { type: 'checkbox', className: 'switch', 'data-key': l.id + 'On', 'aria-label': label, title: label }));
+  $('layers').append(li);
+}
+
+/* ============================== Preview ============================ */
+let size = [400, 40];
+const SHOWS = { bar: 'Bar', states: 'Full to empty', frames: 'All frames', hud: 'Game: HUD', enemy: 'Game: enemy', boss: 'Game: boss' };
+const SCENES = ['hud', 'enemy', 'boss'];
+function stageView() {
+  if (ui.view === 'export' && ui.tabs.export === 'sheet') return 'sheet';
+  return prefs.show === 'states' && frameNow() ? 'bar' : prefs.show;
+}
+/* The list of frames is rebuilt only when something changed */
+let frameCache = {};
+function frameList() {
+  if (frameCache.state !== state || frameCache.mode !== ui.mode) frameCache = { state, mode: ui.mode, list: animFrames(state), pad: padOf(state) };
+  return frameCache.list;
+}
+/* The frame on the stage: a test hit, the playing or chosen animation frame, or nothing */
+function frameNow() {
+  if (ui.test) return { ...ui.test.frame, pad: 0 };
+  if (ui.step < 0) return null;
+  const list = frameList();
+  return { ...list[Math.min(ui.step, list.length - 1)], pad: frameCache.pad };
+}
+const newCanvas = (w = 1, h = 1) => el('canvas', { width: w, height: h });
+function draw() {
+  const c = $('bar'), view = stageView(), ctx = c.getContext('2d'), f = frameNow();
+  const sprite = () => renderSprite(newCanvas(), f ? f.s : state, f ? { fx: f.fx, pad: f.pad } : {});
+  $('zoomNote').textContent = $('zoomNote').className = '';
+  if (view === 'sheet') {
+    try { const { sheet } = makeSheet(); c.width = sheet.width; c.height = sheet.height; ctx.drawImage(sheet, 0, 0); }
+    catch (err) { $('zoomNote').textContent = err.message; $('zoomNote').className = 'error'; }
+  } else if (view === 'states') {
+    const list = [1, .75, .5, .25, 0].map(x => renderSprite(newCanvas(), withHp({ ...state, dmgOn: false }, x))), gap = 14;
+    c.width = list[0].width; c.height = list.length * (list[0].height + gap) - gap;
+    list.forEach((b, i) => ctx.drawImage(b, 0, i * (b.height + gap)));
+  } else if (view === 'frames') drawFilmstrip(c, ctx);
+  else if (SCENES.includes(view)) drawScene(c, ctx, view, sprite());
+  else if (f) renderSprite(c, f.s, { fx: f.fx, pad: f.pad });
+  else renderSprite(c, state);
+  size = [c.width, c.height];
+  $('dimW').textContent = size[0] + ' px'; $('dimH').textContent = size[1] + ' px';
+  $('figure').classList.toggle('no-dims', !prefs.sizes || !['bar', 'sheet'].includes(view));
+  c.style.cursor = view === 'bar' ? vertical(state) && ui.mode !== 'simple' ? 'ns-resize' : 'ew-resize' : 'default';
+  const v = values(state);
+  c.setAttribute('aria-label', ui.mode === 'simple' ? `Health bar preview, ${state.sProgress} of ${state.sSteps} steps filled` : `Health bar preview, ${Math.round(v.left)} of ${v.max} HP`);
+  drawTimeline(); fitPreview();
+  if (ui.view === 'advanced' && !ui.playing && !ui.test) drawThumbs();
+}
+function fitPreview() {
+  const area = $('stageScroll'), [w, h] = size, small = matchMedia('(max-height: 470px)').matches, scene = SCENES.includes(stageView());
+  let z = Number(prefs.zoom);
+  if (prefs.zoom === 'fit') {
+    z = Math.min((area.clientWidth - (scene ? 12 : 102)) / w, (area.clientHeight - (scene ? 52 : small ? 74 : 84)) / h);
+    z = scene || z < 1 ? Math.max(.02, z) : Math.min(4, Math.floor(z));
+  }
+  const c = $('bar');
+  $('figure').classList.toggle('scene', scene);
+  c.style.width = w * z + 'px'; c.style.height = h * z + 'px';
+  c.style.imageRendering = z >= 1 && Number.isInteger(z * devicePixelRatio) ? 'pixelated' : 'auto';
+  $('grid').hidden = !prefs.grid || z < 3;
+  $('grid').style.backgroundSize = `${z}px ${z}px`;
+  if (prefs.zoom === 'fit' && !$('zoomNote').textContent.includes(' ')) $('zoomNote').textContent = Math.round(z * 100) + '%';
+}
+/* All animation frames at once, the current one is marked */
+function drawFilmstrip(c, ctx) {
+  const list = frameList(), n = Math.min(24, list.length), pick = Array.from({ length: n }, (_, i) => Math.round(i * (list.length - 1) / Math.max(1, n - 1)));
+  const cells = pick.map(i => renderSprite(newCanvas(), list[i].s, { fx: list[i].fx, pad: frameCache.pad })), { width: w, height: h } = cells[0], gx = 14, gy = 22;
+  const area = $('stageScroll');
+  let cols = 1, best = 0;
+  for (let k = 1; k <= n; k++) { const z = Math.min(area.clientWidth / (k * (w + gx)), area.clientHeight / (Math.ceil(n / k) * (h + gy))); if (z > best) { best = z; cols = k; } }
+  const f = Math.max(1, 1 / best), style = getComputedStyle(document.documentElement), px = 11 * f;
+  c.width = cols * (w + gx); c.height = Math.ceil(n / cols) * (h + gy * f);
+  const now = ui.step < 0 ? -1 : pick.findLastIndex(i => i <= ui.step);
+  cells.forEach((cell, i) => {
+    const x = i % cols * (w + gx) + gx / 2, y = Math.floor(i / cols) * (h + gy * f) + 15 * f;
+    ctx.fillStyle = style.getPropertyValue(i === now ? '--accent' : '--text');
+    ctx.font = `${i === now ? 700 : 400} ${px}px sans-serif`;
+    ctx.fillText(pick[i] + 1, x, y - 4 * f);
+    if (i === now) ctx.fillRect(x, y + h + f, w, 2 * f);
+    ctx.drawImage(cell, x, y);
+  });
+}
+
+/* ------------------------------ Game scenes ------------------------ */
+const ART = { // one character per pixel
+  colors: { k: '#1a1c2c', s: '#c7d3dd', g: '#8394a5', f: '#f0c8a0', r: '#c8383f', b: '#3f6fd1', w: '#f4f4f4', y: '#e8b23a', l: '#63c74d', d: '#3e8948', p: '#7a4fb5', q: '#52307c' },
+  hero: ['...kkkk.....', '..kssssk....', '..ksgggk....', '..kfkfkk..k.', '..kffffk.kwk', '.krrbbbkkkwk', 'krrkbbbbkkwk', 'krkbbbbkfyyy', '.kkkyyykk.k.', '..kbbbbk....', '..kbkkbk....', '..kgk.kgk...', '..kkk.kkk...'],
+  slime: ['....kkkkk...', '..kklllllk..', '.kllwllllk..', '.klwllllllk.', 'kllkllkllllk', 'kllkllkllldk', 'klllllllllдk'.replace('д', 'd'), 'kdllllllldk.', '.kddddddddk.', '..kkkkkkkk..'],
+  boss: ['k..........k', 'kk...kk...kk', 'kpk.kppk.kpk', '.kpkppppkpk.', '.kppppppppk.', 'kppyyppyyppk', 'kppyrppryppk', 'kqppppppppqk', 'kqpwkwkwkpqk', 'kqqppppppqqk', '.kqqqqqqqqk.', '.kqkk..kkqk.', '.kk......kk.'],
+};
+function stamp(c, rows, x, y, k = 1, flip = false) {
+  rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') { c.fillStyle = ART.colors[ch]; c.fillRect(x + (flip ? row.length - 1 - i : i) * k, y + j * k, k, k); } }));
+}
+const sceneBack = {};
+function backOf(kind) {
+  if (sceneBack[kind]) return sceneBack[kind];
+  const t = newCanvas(160, 90), c = t.getContext('2d'), cave = kind === 'boss', fill = (col, ...r) => { c.fillStyle = col; c.fillRect(...r); };
+  (cave ? ['#1b1426', '#241a33', '#2e2140', '#382849'] : ['#5fa8dc', '#79bde8', '#97d0f0', '#b9e3f6']).forEach((col, i) => fill(col, 0, i * 18, 160, 18));
+  for (let x = 0; x < 160; x++) {
+    const far = Math.round(48 + 7 * Math.sin(x / 13) + 4 * Math.sin(x / 5.5)), near = Math.round(60 + 4 * Math.sin(x / 9 + 2));
+    fill(cave ? '#43305a' : '#7fc2a5', x, far, 1, 90); fill(cave ? '#33244a' : '#5aa678', x, near, 1, 90);
+    if (cave) fill('#150f1f', x, 0, 1, Math.round(5 + 5 * Math.abs(Math.sin(x / 7)) + 3 * Math.abs(Math.sin(x / 2.3))));
+  }
+  if (!cave) for (const [x, y] of [[24, 14], [96, 22], [134, 10]]) { fill('#f4fbff', x, y, 16, 4); fill('#f4fbff', x + 4, y - 3, 8, 4); }
+  fill(cave ? '#2b2036' : '#8a5a3b', 0, 74, 160, 16); fill(cave ? '#5a4672' : '#5fb343', 0, 73, 160, 3);
+  for (let x = 3; x < 160; x += 11) fill(cave ? '#3b2c4b' : '#744a30', x + (x * 7 % 5), 79 + x * 3 % 7, 4, 2);
+  return sceneBack[kind] = t;
+}
+/* A small game screen with the bar where a game would show it */
+function drawScene(c, ctx, kind, bar) {
+  c.width = 640; c.height = 360;
+  const low = newCanvas(160, 90), l = low.getContext('2d'), bob = ui.step >= 0 ? Math.floor(ui.step / 4) % 2 : 0, shock = ui.test?.hit ? Math.round(Math.sin(performance.now() / 18) * 2) : 0;
+  l.drawImage(backOf(kind), 0, 0);
+  const hit = kind === 'hud' ? 'hero' : 'foe', dx = who => who === hit ? shock : 0;
+  stamp(l, ART.hero, 34 + dx('hero'), 60 + bob);
+  if (kind === 'boss') stamp(l, ART.boss, 92 + shock, 34 - bob, 3); else stamp(l, ART.slime, 104 + dx('foe'), 63 - bob);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(low, 0, 0, 640, 360);
+  const [maxW, maxH] = kind === 'hud' ? [280, 170] : kind === 'enemy' ? [110, 90] : [480, 70], k = Math.min(1, maxW / bar.width, maxH / bar.height), w = bar.width * k, h = bar.height * k;
+  ctx.imageSmoothingEnabled = k < 1; ctx.imageSmoothingQuality = 'high';
+  const [x, y] = kind === 'hud' ? [18, 18] : kind === 'enemy' ? [440 - w / 2, 242 - h] : [320 - w / 2, 348 - h];
+  ctx.drawImage(bar, Math.round(x), Math.round(y), w, h);
+}
+
+/* Every layer on its own, squeezed into a small sample bar */
+function drawThumbs() {
+  const W = 64, H = 18, t = { ...state, width: W, height: H, textOn: true, labelOn: true, stepsOn: true, dmgOn: true, shieldOn: true, iconOn: true, slant: 0, clip: 'none', dir: 'left' };
+  for (const p of ORDER) {
+    Object.assign(t, each(p + 'Margin', 0), each(p + 'Padding', 0), { [p + 'ShadowX']: 0, [p + 'ShadowY']: 0, [p + 'ShadowBlur']: 0 });
+    t[p + 'BorderWidth'] = Math.min(3, state[p + 'BorderWidth']);
+    for (let i = 0; i < 4; i++) t[p + 'Radius' + i] = Math.min(9, state[p + 'Radius' + i] * H / Math.max(H, state.height));
+    if (['stripes', 'checker', 'dots'].includes(state[p + 'Fill'])) t[p + 'Tile'] = Math.min(5, state[p + 'Tile']);
+  }
+  for (const [p, word] of [['text', 'Text'], ['label', 'Label']]) Object.assign(t, { [p + 'Content']: word, [p + 'Size']: 14, [p + 'Spacing']: 0, [p + 'Outline']: Math.min(2, state[p + 'Outline']), [p + 'Align']: 'center', [p + 'Place']: 'middle', [p + 'OffX']: 0, [p + 'OffY']: 0 });
+  Object.assign(t, { stepsWidth: Math.min(3, state.stepsWidth), stepsSnap: 'off', iconSize: H, iconPlace: 'center', iconOffX: 0, iconOffY: 0, iconOutline: Math.min(1, state.iconOutline), shieldAmount: state.maxHp, shieldPlace: 'over' });
+  if (!state.dmgOn || !state.dmgAmount) t.dmgAmount = Math.max(1, Math.round(state.maxHp * .15));
+  for (const l of LAYERS) {
+    const li = $('layer-' + l.id), c = li.querySelector('canvas'), ctx = c.getContext('2d'), s = { ...t }, shapes = !['line', 'tick', 'gap'].includes(s.stepsStyle);
+    li.toggleAttribute('data-off', !!l.off && !state[l.id + 'On']);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (l.id !== 'frame') s.frameBorderWidth = 0;
+    else if (!borderOf(s, 'frame')) { s.frameBorderWidth = 1; s.frameBorderStyle = 'dashed'; }
+    s.stepsCount = shapes ? 4 : Math.min(8, state.stepsCount);
+    if (l.id === 'steps' && cutsBars(s)) { Object.assign(s, { bgFill: 'solid', bgColor: '#8b96a3', bgBorderWidth: 0, bgOpacity: 100 }, each('bgRadius', 0)); renderLayers(ctx, s, { only: 'bg' }); continue; }
+    if (['steps', 'text', 'label'].includes(l.id)) { ctx.fillStyle = '#66707c'; ctx.fillRect(0, 0, W, H); } // readable on every look
+    if (l.id !== 'steps') s.stepsOn = false;
+    renderLayers(ctx, s, { only: l.id });
+  }
+}
+
+/* ------------------------------ Playback --------------------------- */
+const SPEEDS = { '.25': '0.25×', '.5': '0.5×', '1.0': '1×', '2.0': '2×' };
+const timelineOn = () => ui.view === 'animate' || ui.playing || ui.step >= 0 || (ui.view === 'export' && ui.tabs.export === 'move');
+function drawTimeline() {
+  const on = timelineOn() && stageView() !== 'sheet';
+  $('timeline').hidden = !on;
+  $('stage').classList.toggle('with-timeline', on);
+  if (!on) return;
+  const n = frameList().length, i = Math.max(0, Math.min(ui.step, n - 1));
+  $('scrub').max = n - 1; $('scrub').value = i;
+  $('frameNo').textContent = `${i + 1} / ${n}`;
+}
+function showFrame(i) {
+  const n = frameList().length;
+  stopTest(); play(false, true);
+  ui.step = (i + n) % n;
+  draw();
+}
+/* stay keeps the current frame on the stage instead of going back to the plain bar */
+function play(on, stay = false) {
+  ui.playing = on;
+  if (on) { stopTest(); if (ui.step < 0) ui.step = 0; clock.wait = 0; run(); } else if (!stay) ui.step = -1;
+  $('play').setAttribute('aria-pressed', String(on));
+  $('play').querySelector('span').textContent = !on ? 'Play' : ui.view === 'animate' ? 'Pause' : 'Stop';
+  $('play').querySelector('path').setAttribute('d', !on ? 'M4 2l10 6-10 6z' : ui.view === 'animate' ? 'M3 3h4v10H3zM9 3h4v10H9z' : 'M3 3h10v10H3z');
+  draw();
+}
+/* Hit and Heal: plays one blow on the current HP and keeps the result */
+function test(hit) {
+  stopTest();
+  if (ui.mode === 'simple') { const n = state.sProgress + (hit ? -1 : 1); return setState('sProgress', n < 0 ? state.sSteps : Math.min(state.sSteps, n)); }
+  if (ui.playing || ui.step >= 0) play(false);
+  const cur = values(state).cur, from = hit && cur <= 0 ? state.maxHp : cur, to = hit ? Math.max(0, from - lossOf(state)) : Math.min(state.maxHp, from + lossOf(state));
+  ui.test = { hit, from, to, start: performance.now(), length: hit ? 900 : 600 };
+  testFrame(performance.now()); draw(); run();
+}
+function testFrame(now) {
+  const T = ui.test, t = Math.min(1, Math.max(.001, (now - T.start) * prefs.speed / T.length)), calm = { ...state, animStrength: Math.max(60, state.animStrength) };
+  T.frame = T.hit ? blow(calm, T.from, T.to, t, EASE.out) : mend(calm, T.from, T.to, t, EASE.out);
+  return t >= 1;
+}
+function stopTest() {
+  if (!ui.test) return;
+  const { to } = ui.test;
+  ui.test = null;
+  setState('currentHp', Math.round(to));
+}
+/* One clock for the stage and the motion tiles. It stops when nothing moves. */
+const clock = { id: 0, last: 0, wait: 0, tiles: 0 };
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function run() { if (!clock.id) { clock.last = performance.now(); clock.id = requestAnimationFrame(tick); } }
+function tick(now) {
+  clock.id = 0;
+  const dt = Math.min(200, now - clock.last), tiles = document.querySelectorAll('[data-motion]');
+  clock.last = now;
+  if (ui.test) { if (testFrame(now)) stopTest(); else draw(); }
+  else if (ui.playing) {
+    clock.wait += dt * prefs.speed;
+    const step = 1000 / state.animFps, n = frameList().length;
+    let moved = false;
+    while (clock.wait >= step) {
+      clock.wait -= step; moved = true;
+      ui.step = ui.step >= n - 1 ? 0 : ui.step + 1;
+      if (ui.step === n - 1 && state.animRepeat === 'once') clock.wait -= 800; // rest before it starts again
+    }
+    if (moved) draw();
+  }
+  if (tiles.length && now - clock.tiles > 80) { clock.tiles = now; tiles.forEach((c, i) => motionTile(c, calmMotion.matches ? .4 : (now / 1900 + i * .09) % 1)); }
+  if (ui.playing || ui.test || (tiles.length && !calmMotion.matches)) run();
+}
+/* The bar itself shows what a motion does */
+function motionTile(c, t) {
+  const type = c.dataset.motion, m = state.maxHp, ctx = c.getContext('2d');
+  const s = { ...state, animType: type, animAlso: 'none', animLow: 0, animHigh: 100, animEase: state.animEase, animStrength: Math.max(70, state.animStrength), currentHp: type === 'liquid' ? m * .65 : m * .9, dmgAmount: m * .5 };
+  if (type === 'scroll' && !hasPattern(s)) Object.assign(s, striped(s));
+  const f = frameAt(s, Math.min(1, t * 1.25), t), pad = padOf(s), [w, h] = spriteSize(s).map(n => n + pad * 2), k = Math.min(172 / w, 56 / h, 2);
+  const big = renderSprite(newCanvas(), f.s, { fx: f.fx, pad, smooth: true, scale: s.pixel > 1 || ui.mode === 'simple' ? 1 : k }), z = Math.min(1, 172 / big.width, 56 / big.height);
+  ctx.clearRect(0, 0, 192, 64);
+  ctx.drawImage(big, (192 - big.width * z) / 2, (64 - big.height * z) / 2, big.width * z, big.height * z);
+}
+function buildMotions(box) {
+  const grid = el('div', { className: 'tiles' });
+  for (const [id, name] of Object.entries(OPT.animType)) {
+    if (ui.mode === 'simple' && !SIMPLE_MOTIONS.includes(id)) continue;
+    const b = el('button', { type: 'button', className: 'tile', 'aria-pressed': String(animTypeOf(state) === id) }, el('canvas', { width: 192, height: 64, 'data-motion': id, 'aria-hidden': 'true' }), el('span', { textContent: name }));
+    b.onclick = () => {
+      grid.querySelectorAll('.tile').forEach(n => n.setAttribute('aria-pressed', String(n === b)));
+      ui.step = -1; setState('animType', id); play(true);
+      if (id === 'scroll' && !hasPattern(state)) say('This motion needs stripes, checkers or dots.', { label: 'Use stripes', run: useStripes });
+    };
+    grid.append(b);
+  }
+  box.append(grid);
+  clock.tiles = 0; run();
+}
+const striped = s => ({ healthFill: 'stripes', healthAngle: 45, healthTile: 10, ...(s.healthFill === 'solid' ? { healthGrad1: s.healthColor, healthGrad2: mix(s.healthColor, '#ffffff', .35) } : {}) });
+const useStripes = () => { state = { ...state, ...striped(state) }; touch(); buildPanel(); draw(); };
+
+/* In Animate the button pauses on the current frame, elsewhere it goes back to the plain bar */
+const togglePlay = () => play(!ui.playing, ui.view === 'animate');
+$('play').onclick = togglePlay;
+$('prevFrame').onclick = () => showFrame(Math.max(0, ui.step) - 1);
+$('nextFrame').onclick = () => showFrame(ui.step + 1);
+$('scrub').oninput = () => showFrame(Number($('scrub').value));
+for (const [v, t] of Object.entries(SPEEDS)) $('speed').append(el('option', { value: v, textContent: t }));
+$('speed').value = Object.keys(SPEEDS).find(k => Number(k) === prefs.speed);
+$('speed').onchange = () => { prefs.speed = Number($('speed').value); store.set('ui', prefs); };
+$('hit').onclick = () => test(true);
+$('heal').onclick = () => test(false);
+for (const [v, t] of Object.entries(SHOWS)) $('show').append(el('option', { value: v, textContent: t }));
+$('show').value = prefs.show;
+$('show').onchange = () => { prefs.show = $('show').value; applyPrefs(); };
+document.addEventListener('keydown', e => {
+  if (e.key !== ' ' || e.target.closest('input, select, textarea, button')) return;
+  e.preventDefault(); togglePlay();
+});
+
+/* Shows the finished file itself, so GIF edges and colours can be checked before saving */
+let resultUrl = '';
+function showResult({ blob, info }) {
+  closeResult();
+  resultUrl = URL.createObjectURL(blob);
+  $('resultImg').src = resultUrl;
+  $('resultNote').textContent = `${OPT.moveFormat[state.moveFormat]}, ${info}, ${blob.size > 1e6 ? (blob.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1000)) + ' KB'}`;
+  $('result').hidden = false;
+  $('resultClose').focus();
+}
+function closeResult() { $('result').hidden = true; $('resultImg').removeAttribute('src'); if (resultUrl) URL.revokeObjectURL(resultUrl); resultUrl = ''; }
+$('resultClose').onclick = closeResult;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && resultUrl) closeResult(); });
+
+/* Drag on the bar to change HP or progress */
+function dragTo(e) {
+  if (stageView() !== 'bar') return;
+  const r = $('bar').getBoundingClientRect(), px = (e.clientX - r.left) * size[0] / r.width, py = (e.clientY - r.top) * size[1] / r.height, lim = f => Math.min(1, Math.max(0, f));
+  if (ui.mode === 'simple') return setState('sProgress', Math.round(lim(px / state.sWidth) * state.sSteps));
+  const b = bounds(state), t = rectIn(geometry(state).area, four(state, 'healthMargin')), y = py + b.y, x = px + b.x - Math.tan(state.slant * Math.PI / 180) * (state.height - y);
+  if (t.w <= 0 || t.h <= 0) return;
+  const f = { left: (x - t.x) / t.w, right: 1 - (x - t.x) / t.w, top: (y - t.y) / t.h, bottom: 1 - (y - t.y) / t.h, center: Math.abs(x - t.x - t.w / 2) * 2 / t.w }[state.dir];
+  setState('currentHp', Math.round(lim(f) * state.maxHp));
+}
+$('bar').addEventListener('pointerdown', e => { if (e.button) return; $('bar').setPointerCapture(e.pointerId); if (stageView() !== 'bar') return; stopTest(); if (ui.playing || ui.step >= 0) play(false); dragTo(e); });
+$('bar').addEventListener('pointermove', e => { if ($('bar').hasPointerCapture(e.pointerId)) dragTo(e); });
+
+/* ============================== Top bar ============================ */
+document.querySelectorAll('[name="view"]').forEach(r => r.addEventListener('change', () => setView(r.value)));
+$('undo').onclick = () => travel(-1);
+$('redo').onclick = () => travel(1);
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k !== 'z' && k !== 'y') return;
+  e.preventDefault();
+  travel(k === 'y' || e.shiftKey ? 1 : -1);
+});
+$('save').onclick = exporting(async () => {
+  checkSize(...spriteSize(state, state.expScale));
+  const c = renderSprite(document.createElement('canvas'), state, spriteOptions());
+  saveFile(await toBlob(c), `${fileName()}.png`, `${c.width} × ${c.height} px`);
+});
+
+/* UI switcher and preview options */
+for (const [id, l] of Object.entries(LOOKS)) {
+  const o = el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'look', value: id }));
+  o.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 54 32" aria-hidden="true"><rect width="54" height="32" fill="${l.c[0]}"/><rect x="34" width="20" height="32" fill="${l.c[1]}"/><rect x="6" y="13" width="22" height="6" fill="${l.c[2]}"/></svg>`);
+  o.append(l.name);
+  $('lookSet').append(o);
+}
+for (const [id, name] of Object.entries(BACKDROPS)) $('backSet').append(el('label', { className: 'opt back' }, el('input', { type: 'radio', name: 'backdrop', value: id }), el('span', { className: 'swatch', 'data-backdrop': id }), name));
+for (const [v, t] of Object.entries(ZOOMS)) $('zoom').append(el('option', { value: v, textContent: t }));
+$('zoom').value = prefs.zoom;
+$('zoom').onchange = () => { prefs.zoom = $('zoom').value; applyPrefs(); };
+document.querySelectorAll('[name="layout"], [name="look"], [name="backdrop"]').forEach(r => {
+  r.checked = prefs[r.name] === r.value;
+  r.addEventListener('change', () => { if (r.name === 'backdrop') $('stage').style.backgroundImage = ''; prefs[r.name] = r.value; applyPrefs(); if (r.name === 'look') buildPanel(); });
+});
+for (const k of ['grid', 'sizes']) { const c = $('pref-' + k); c.checked = prefs[k]; c.onchange = () => { prefs[k] = c.checked; applyPrefs(); }; }
+$('backColor').value = prefs.backColor;
+$('backColor').oninput = () => { prefs.backColor = $('backColor').value; prefs.backdrop = 'color'; $('stage').style.backgroundImage = ''; document.querySelector('[name="backdrop"][value="color"]').checked = true; applyPrefs(); };
+$('backImage').onclick = async () => {
+  const file = await pickFile('image/*');
+  if (!file) return;
+  $('stage').style.backgroundImage = `url("${URL.createObjectURL(file)}")`;
+  applyPrefs();
+};
+/* Popovers */
+const menus = [['viewBtn', 'viewMenu'], ['lookBtn', 'lookMenu']];
+const openMenu = (btn, menu, open) => {
+  $(menu).hidden = !open; $(btn).setAttribute('aria-expanded', String(open));
+  if (open) $(menu).querySelector('input:checked, input')?.focus({ focusVisible: false });
+};
+for (const [btn, menu] of menus) $(btn).onclick = () => openMenu(btn, menu, $(menu).hidden);
+document.addEventListener('pointerdown', e => { for (const [b, m] of menus) if (!e.target.closest(`#${m}, #${b}`)) openMenu(b, m, false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const [b, m] of menus) if (!$(m).hidden) { openMenu(b, m, false); $(b).focus(); } });
+
+/* Drop a project or a picture anywhere */
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  if (file.type.startsWith('image/')) { if (ui.mode === 'simple') setView('advanced'); ui.layer = 'icon'; ui.layerTab = ''; chooseImage(file).then(refresh); }
+  else openProject(file);
+});
+
+/* ============================== Start ============================== */
+{
+  const last = store.get('last');
+  if (last && typeof last.state === 'object') { state = cleanState(last.state); ui.mode = ui.view = last.mode === 'simple' ? 'simple' : 'advanced'; past = [{ state, mode: ui.mode }]; }
+}
+refresh();
+applyPrefs();
+undoButtons();
+new ResizeObserver(fitPreview).observe($('stage'));
+</script>
+</body>
+</html>
