@@ -2,15 +2,15 @@
 
 Design, animate and export health bars for your game, right in the browser.
 
-**[▶ Play in browser on itch.io](https://niobiumfafce.itch.io/health-bar-generator)**
+**[▶ Play in browser on itch.io](https://niobiumface.itch.io/health-bar-generator)**
 
-[![Health Bar Generator V0.3: animated health bars in different styles in front of the editor](media/health-bar-generator.gif)](https://niobiumfafce.itch.io/health-bar-generator)
+[![Health Bar Generator V0.3: animated health bars in different styles in front of the editor](media/health-bar-generator.gif)](https://niobiumface.itch.io/health-bar-generator)
 
 The whole tool is one HTML file. It has no dependencies, no build step and no account, and it never sends your work anywhere.
 
 ## Get started
 
-1. [Open the tool on itch.io](https://niobiumfafce.itch.io/health-bar-generator), or download [`index.html`](index.html) and open it in your browser.
+1. [Open the tool on itch.io](https://niobiumface.itch.io/health-bar-generator), or download [`index.html`](index.html) and open it in your browser.
 2. Pick a template in **Library**, or press **Surprise me**.
 3. Change the layers in **Advanced** and choose a motion in **Animate**.
 4. Save what your engine needs in **Export**.
